@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Coach Tri démo</title></head>
+<body style="font-family:system-ui;padding:16px">
+<p>Chargement de données de démonstration… (cela remplace les données de ce navigateur)</p>
+<script type="module">
+  import { kv, activities, resetAll } from '../js/db.js';
+  import { addDays, today, dayIndex } from '../js/util.js';
+
+  if (!location.search.includes('auto') && !confirm('Remplacer toutes les données de ce navigateur par des données de démonstration ?')) {
+    location.replace('../index.html'); throw new Error('annulé');
+  }
+  await resetAll();
+  const acts = [];
+  let id = 1;
+  for (let i = 150; i >= 1; i--) {
+    const d = addDays(today(), -i);
+    const dow = dayIndex(d);
+    const ramp = 0.7 + (150 - i) / 300;
+    const add = (sport, type, min, extra) => acts.push({
+      id: id++, name: extra.name, type, sport, start: `${d}T07:30:00Z`, date: d, movingTime: Math.round(min * 60 * ramp),
+      elapsedTime: Math.round(min * 66 * ramp), distance: extra.km * 1000 * ramp, elevation: extra.dplus || 0,
+      avgHr: extra.hr, maxHr: extra.hr + 25, avgWatts: extra.w || null, weightedWatts: extra.w ? extra.w + 8 : null,
+      avgSpeed: 0, trainer: false, race: false,
+    });
+    if (dow === 1) { add('bike', 'VirtualRide', 60, { name: 'Home trainer seuil', km: 30, hr: 150, w: 215 }); add('swim', 'Swim', 45, { name: 'Natation technique', km: 2.2, hr: 135 }); }
+    if (dow === 2) add('run', 'Run', 50, { name: 'Fractionné 5 × 1000', km: 10.5, hr: 160 });
+    if (dow === 3 && i % 3) add('swim', 'Swim', 50, { name: 'Natation endurance', km: 2.6, hr: 132 });
+    if (dow === 4) add('run', 'Run', 40, { name: 'Footing', km: 7.5, hr: 140 });
+    if (dow === 5) add('bike', 'Ride', 180, { name: 'Sortie longue', km: 85, hr: 138, w: 175, dplus: 900 });
+    if (dow === 6) add('run', 'Run', 85, { name: 'Sortie longue course', km: 16, hr: 145 });
+  }
+  await activities.putMany(acts);
+  await kv.set('profile', { hoursPerWeek: 11, mainSport: 'tri', ftp: 245, runThrPace: 270, css: 105, hrMax: 186, notes: 'Démo' });
+  await kv.set('goals', [
+    { id: 'g1', name: 'Ironman Nice', date: '2027-06-27', type: 'tri-xl', priority: 'A', target: 'moins de 11 h 30' },
+    { id: 'g2', name: 'Semi de Paris', date: '2027-03-07', type: 'run-21k', priority: 'B', target: '1 h 35' },
+    { id: 'g3', name: 'Triathlon M local', date: '2027-05-16', type: 'tri-m', priority: 'C', target: '' },
+  ]);
+  const last = acts[acts.length - 1];
+  await kv.set('comments', { [last.id]: { commentaire: 'Exemple de commentaire du coach : séance bien gérée, allure régulière et fréquence cardiaque maîtrisée.', points_cles: ['Bonne régularité', 'Pense à t’hydrater'], alerte: '' } });
+  await kv.set('settings', { workerUrl: 'https://exemple.workers.dev', appToken: 'demo', stravaClientId: '0' });
+  await kv.set('lastSync', new Date().toISOString());
+  location.replace('../index.html' + (location.hash || '#/aujourdhui'));
+</script>
+</body>
+</html>

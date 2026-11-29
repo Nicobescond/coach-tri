@@ -1,0 +1,60 @@
+// Stockage local (IndexedDB) : activités + paires clé/valeur (réglages, profil, objectifs, commentaires…).
+const DB_NAME = 'coach-tri';
+let dbp;
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      db.createObjectStore('activities', { keyPath: 'id' }).createIndex('date', 'date');
+      db.createObjectStore('kv');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+
+function tx(store, mode, fn) {
+  return open().then((db) => new Promise((resolve, reject) => {
+    const t = db.transaction(store, mode);
+    const s = t.objectStore(store);
+    const result = fn(s);
+    t.oncomplete = () => resolve(result instanceof IDBRequest ? result.result : result);
+    t.onerror = () => reject(t.error);
+  }));
+}
+
+export const kv = {
+  get: (key, fallback = null) => tx('kv', 'readonly', (s) => s.get(key)).then((v) => v ?? fallback),
+  set: (key, value) => tx('kv', 'readwrite', (s) => { s.put(value, key); }),
+  del: (key) => tx('kv', 'readwrite', (s) => { s.delete(key); }),
+};
+
+export const activities = {
+  all: () => tx('activities', 'readonly', (s) => s.getAll()).then((list) => list.sort((a, b) => a.start.localeCompare(b.start))),
+  putMany: (list) => tx('activities', 'readwrite', (s) => { for (const a of list) s.put(a); }),
+  clear: () => tx('activities', 'readwrite', (s) => { s.clear(); }),
+};
+
+const KV_KEYS = ['settings', 'profile', 'goals', 'comments', 'reviews', 'overrides', 'lastSync'];
+
+/** Sauvegarde complète (sans les jetons Strava). */
+export async function exportAll() {
+  const data = { version: 1, exportedAt: new Date().toISOString(), kv: {}, activities: await activities.all() };
+  for (const k of KV_KEYS) data.kv[k] = await kv.get(k);
+  return data;
+}
+
+export async function importAll(data) {
+  if (!data || data.version !== 1) throw new Error('Fichier de sauvegarde non reconnu.');
+  for (const k of KV_KEYS) if (data.kv?.[k] != null) await kv.set(k, data.kv[k]);
+  await activities.putMany(data.activities || []);
+}
+
+export async function resetAll() {
+  await activities.clear();
+  for (const k of [...KV_KEYS, 'strava']) await kv.del(k);
+}

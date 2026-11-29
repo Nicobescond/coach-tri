@@ -1,0 +1,137 @@
+import { kv } from '../db.js';
+import { RACE_TYPES, planOverview } from '../plan.js';
+import { esc, fmtDate, fmtPace, parsePace, today, daysBetween, fmtHours } from '../util.js';
+
+const PHASES = ['Foncier', 'Développement', 'Spécifique', 'Affûtage', 'Course', 'Récupération', 'Maintien'];
+
+export async function render(el, s, app) {
+  const p = s.profile;
+  const goals = s.goals.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const overview = planOverview(s.planCtx, today());
+  const maxH = Math.max(1, ...overview.map((w) => w.hours));
+
+  el.innerHTML = `
+    <h1>Objectifs</h1>
+    <p class="sub">Vos courses 2027 et vos repères. Le plan se construit à rebours depuis chaque course <b>A</b>.</p>
+
+    <section class="card">
+      <div class="card-head"><h2>Mes courses</h2><button class="btn small primary" id="add">Ajouter une course</button></div>
+      ${goals.length ? goals.map((g) => `<div class="goal">
+          <div class="prio ${g.priority}">${g.priority}</div>
+          <div class="info">
+            <div><b>${esc(g.name)}</b></div>
+            <div class="small muted">${esc(fmtDate(g.date, { day: 'numeric', month: 'long', year: 'numeric' }))} · ${esc(RACE_TYPES[g.type]?.label || g.type)}${g.target ? ` · objectif ${esc(g.target)}` : ''}
+              ${g.date >= today() ? ` · J-${daysBetween(today(), g.date)}` : ' · passée'}</div>
+          </div>
+          <button class="btn small" data-edit="${g.id}">Modifier</button>
+        </div>`).join('') : '<p class="muted">Aucune course. Ajoutez votre objectif principal 2027 en priorité A, et les courses de préparation en B ou C.</p>'}
+      <p class="hint">A = objectif principal (plan construit autour) · B = course importante (affûtage court) · C = course d'entraînement.</p>
+    </section>
+
+    ${overview.length ? `<section class="card">
+      <div class="card-head"><h2>Le plan jusqu'à la course</h2><span class="small muted">${overview.length} semaines</span></div>
+      <div class="timeline" role="img" aria-label="Volume hebdomadaire prévu par phase">
+        ${overview.map((w) => `<div class="wk ph-${w.phase}" style="height:${Math.max(6, (w.hours / maxH) * 100)}%"
+          title="Semaine du ${fmtDate(w.monday, { day: 'numeric', month: 'short' })} : ${w.phase}${w.recovery ? ' (allégée)' : ''}, ${fmtHours(w.hours)}${w.races.length ? ' — ' + w.races.map((r) => r.name).join(', ') : ''}"></div>`).join('')}
+      </div>
+      <div class="legend">${PHASES.filter((ph) => overview.some((w) => w.phase === ph)).map((ph) => `<span><i class="ph-${ph}"></i>${ph}</span>`).join('')}</div>
+      <p class="hint">Chaque barre est une semaine ; sa hauteur est le volume prévu. Les creux réguliers sont les semaines allégées.</p>
+    </section>` : ''}
+
+    <section class="card">
+      <h2>Mes repères</h2>
+      <form id="profile">
+        <div class="grid2">
+          <div class="field"><label for="hours">Heures disponibles / semaine</label>
+            <input id="hours" name="hoursPerWeek" type="number" min="2" max="30" step="0.5" value="${p.hoursPerWeek ?? 8}">
+            <div class="hint">Volume des grosses semaines.</div></div>
+          <div class="field"><label for="mainSport">Sport principal (sans course saisie)</label>
+            <select id="mainSport" name="mainSport">
+              ${[['tri', 'Triathlon'], ['run', 'Course à pied'], ['bike', 'Vélo']].map(([v, l]) => `<option value="${v}" ${p.mainSport === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select></div>
+          <div class="field"><label for="ftp">FTP vélo (W)</label>
+            <input id="ftp" name="ftp" type="number" min="50" max="600" value="${p.ftp ?? ''}" placeholder="ex. 240"></div>
+          <div class="field"><label for="thr">Allure seuil course (min/km)</label>
+            <input id="thr" name="runThrPace" inputmode="numeric" value="${p.runThrPace ? fmtPace(p.runThrPace) : ''}" placeholder="ex. 4:30">
+            <div class="hint">≈ allure tenue 1 h à fond (10 km–semi).</div></div>
+          <div class="field"><label for="css">CSS natation (min/100 m)</label>
+            <input id="css" name="css" inputmode="numeric" value="${p.css ? fmtPace(p.css) : ''}" placeholder="ex. 1:45">
+            <div class="hint">Vitesse critique : (temps 400 m − temps 200 m) / 2.</div></div>
+          <div class="field"><label for="hrMax">FC max</label>
+            <input id="hrMax" name="hrMax" type="number" min="120" max="230" value="${p.hrMax ?? ''}" placeholder="ex. 185"></div>
+          <div class="field"><label for="lthr">FC au seuil (facultatif)</label>
+            <input id="lthr" name="lthr" type="number" min="100" max="220" value="${p.lthr ?? ''}" placeholder="sinon 89 % FC max"></div>
+        </div>
+        <div class="field"><label for="notes">À savoir pour le coach</label>
+          <textarea id="notes" name="notes" placeholder="Blessures, contraintes de planning, matériel (home trainer, piscine le mardi)…">${esc(p.notes || '')}</textarea></div>
+        <button class="btn primary" type="submit">Enregistrer</button>
+      </form>
+    </section>
+
+    <dialog id="dlg"><form method="dialog" id="goalForm">
+      <h2 id="dlgTitle">Course</h2>
+      <div class="field"><label for="g-name">Nom</label><input id="g-name" name="name" required placeholder="ex. Ironman Nice"></div>
+      <div class="grid2">
+        <div class="field"><label for="g-date">Date</label><input id="g-date" name="date" type="date" required></div>
+        <div class="field"><label for="g-type">Type</label><select id="g-type" name="type">
+          ${Object.entries(RACE_TYPES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></div>
+        <div class="field"><label for="g-prio">Priorité</label><select id="g-prio" name="priority">
+          <option value="A">A — objectif principal</option><option value="B">B — importante</option><option value="C">C — préparation</option></select></div>
+        <div class="field"><label for="g-target">Objectif (facultatif)</label><input id="g-target" name="target" placeholder="ex. moins de 11 h"></div>
+      </div>
+      <div class="row spread" style="margin-top:6px">
+        <button class="btn danger" type="button" id="g-del">Supprimer</button>
+        <div class="row"><button class="btn" value="cancel" formnovalidate>Annuler</button><button class="btn primary" value="ok">Enregistrer</button></div>
+      </div>
+    </form></dialog>`;
+
+  // --- Profil
+  el.querySelector('#profile').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const num = (k) => (f.get(k) ? Number(f.get(k)) : null);
+    const next = {
+      ...p, hoursPerWeek: num('hoursPerWeek') || 8, mainSport: f.get('mainSport'), ftp: num('ftp'),
+      runThrPace: parsePace(f.get('runThrPace')), css: parsePace(f.get('css')), hrMax: num('hrMax'), lthr: num('lthr'),
+      notes: String(f.get('notes') || '').trim(),
+    };
+    await kv.set('profile', next);
+    app.toast('Repères enregistrés. Le plan est recalculé.');
+    await app.refresh();
+  };
+
+  // --- Courses
+  const dlg = el.querySelector('#dlg');
+  const form = el.querySelector('#goalForm');
+  const F = form.elements;
+  let editing = null;
+  const openDlg = (g) => {
+    editing = g;
+    el.querySelector('#dlgTitle').textContent = g ? 'Modifier la course' : 'Nouvelle course';
+    F.name.value = g?.name || ''; F.date.value = g?.date || '';
+    F.type.value = g?.type || 'tri-xl'; F.priority.value = g?.priority || (s.goals.some((x) => x.priority === 'A') ? 'B' : 'A');
+    F.target.value = g?.target || '';
+    el.querySelector('#g-del').hidden = !g;
+    dlg.showModal();
+  };
+  el.querySelector('#add').onclick = () => openDlg(null);
+  for (const b of el.querySelectorAll('[data-edit]')) b.onclick = () => openDlg(s.goals.find((g) => g.id === b.dataset.edit));
+
+  dlg.addEventListener('close', async () => {
+    if (dlg.returnValue !== 'ok') return;
+    const g = {
+      id: editing?.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+      name: F.name.value.trim(), date: F.date.value, type: F.type.value,
+      priority: F.priority.value, target: F.target.value.trim(),
+    };
+    const list = s.goals.filter((x) => x.id !== g.id).concat(g);
+    await kv.set('goals', list);
+    await app.refresh();
+  });
+  el.querySelector('#g-del').onclick = async () => {
+    if (!editing || !confirm(`Supprimer « ${editing.name} » ?`)) return;
+    await kv.set('goals', s.goals.filter((x) => x.id !== editing.id));
+    dlg.close('cancel');
+    await app.refresh();
+  };
+}

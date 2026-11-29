@@ -1,0 +1,84 @@
+// Tests du moteur (sans navigateur) : node tests/run.mjs
+import { activityTSS, fitnessSeries, currentFitness } from '../js/load.js';
+import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl } from '../js/plan.js';
+import { addDays, mondayOf, parsePace, fmtPace, dayIndex } from '../js/util.js';
+
+let fails = 0, passes = 0;
+function ok(cond, msg) { if (cond) passes++; else { fails++; console.error('ÉCHEC :', msg); } }
+const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+
+const profile = { ftp: 250, runThrPace: 270, css: 105, hrMax: 185, hoursPerWeek: 10 };
+
+// --- util
+ok(parsePace('4:30') === 270, 'parsePace 4:30');
+ok(fmtPace(270) === '4:30', 'fmtPace 270');
+ok(mondayOf('2026-11-29') === '2026-11-23', 'lundi de dimanche 29/11/2026');
+ok(dayIndex('2026-11-23') === 0, 'lundi = 0');
+ok(addDays('2027-03-27', 2) === '2027-03-29', 'addDays passage heure été');
+
+// --- TSS
+ok(activityTSS({ sport: 'bike', movingTime: 3600, weightedWatts: 250 }, profile).tss === 100, '1 h au FTP = 100 TSS');
+ok(activityTSS({ sport: 'run', movingTime: 3600, distance: 3600 / 270 * 1000 }, profile).tss === 100, '1 h au seuil course = 100');
+ok(activityTSS({ sport: 'swim', movingTime: 3600, distance: 3600 / 105 * 100 }, profile).tss === 100, '1 h à la CSS = 100');
+const hr = activityTSS({ sport: 'run', movingTime: 3600, avgHr: 150 }, { hrMax: 185 });
+ok(hr.method === 'FC' && near(hr.tss, 83, 1), `hrTSS ≈ 83 (obtenu ${hr.tss})`);
+ok(activityTSS({ sport: 'other', movingTime: 3600 }, {}).method === 'forfait', 'forfait sans données');
+
+// --- CTL/ATL : 100 TSS/jour pendant 42 jours → CTL ≈ 63 % de 100
+const acts = Array.from({ length: 42 }, (_, i) => ({ date: addDays('2026-01-01', i), sport: 'bike', movingTime: 3600, weightedWatts: 250 }));
+const s = fitnessSeries(acts, profile, { to: addDays('2026-01-01', 41) });
+ok(near(s.at(-1).ctl, 100 * (1 - (41 / 42) ** 42), 0.5), `CTL après 42 j ≈ 63 (obtenu ${s.at(-1).ctl.toFixed(1)})`);
+ok(s.at(-1).atl > 99, 'ATL ≈ 100 après 42 j');
+ok(currentFitness([], profile).ctl === 0, 'pas d’historique → 0');
+
+// --- Phases
+const goals = [
+  { id: 'a', name: 'Ironman Nice', date: '2027-06-27', type: 'tri-xl', priority: 'A' },
+  { id: 'b', name: 'Semi', date: '2027-04-11', type: 'run-21k', priority: 'B' },
+];
+ok(phaseInfo('2027-06-27', goals).phase === 'Course', 'semaine de course');
+ok(phaseInfo('2027-06-16', goals).phase === 'Affûtage', 'affûtage J-11');
+ok(phaseInfo('2027-05-20', goals).phase === 'Spécifique', 'spécifique J-38');
+ok(phaseInfo('2027-04-20', goals).phase === 'Développement', 'développement');
+ok(phaseInfo('2026-12-01', goals).phase === 'Foncier', 'foncier en décembre');
+ok(phaseInfo('2027-06-30', goals).phase === 'Récupération', 'récupération après IM');
+ok(phaseInfo('2027-09-01', goals).phase === 'Maintien', 'maintien sans course');
+
+// --- Semaine type
+const ctx = { profile, goals, caps: {}, overrides: {} };
+const w = weekPlan('2027-03-01', ctx);
+const total = w.days.flatMap((d) => d.sessions).reduce((t, x) => t + x.minutes, 0) / 60;
+ok(near(total, w.hours, 1), `volume semaine ≈ heures prévues (${total.toFixed(1)} vs ${w.hours})`);
+ok(w.days[0].sessions.length === 0, 'lundi repos');
+ok(w.days.flatMap((d) => d.sessions).every((x) => x.detail && x.detail.length > 10), 'consignes présentes');
+
+// Semaine de la course B : jour J = course, veille = rappel
+const wb = weekPlan(mondayOf('2027-04-11'), ctx);
+ok(wb.days[6].sessions[0].kind === 'race', 'course B le dimanche');
+ok(wb.days[5].sessions[0].title.startsWith('Veille'), 'veille de course B');
+
+// Semaine de la course A : rien après
+const wa = weekPlan(mondayOf('2027-06-27'), ctx);
+ok(wa.days[6].sessions[0].kind === 'race', 'course A placée');
+
+// Plafond selon la forme
+ok(weekPlan('2027-03-01', { ...ctx, caps: { '2027-03-01': 5 } }).hours <= 5, 'plafond CTL appliqué');
+ok(near(capFromCtl(50), 7.1, 0.1), 'capFromCtl(50) ≈ 7,1 h');
+
+// --- Prévu / réalisé + adaptation
+const day = w.days[1];
+const m = matchDay(day.sessions, [{ sport: 'bike', movingTime: day.sessions[0].minutes * 60 }], true);
+ok(m.items[0].status === 'done' && m.items[1].status === 'missed', 'statuts fait / manqué');
+const ad = adaptDay(day, { tsb: -35, todayIso: day.date });
+ok(ad.sessions.every((x) => !x.key) && ad.notes.length === 1, 'fatigue -35 → séances clés allégées');
+const ad2 = adaptDay(day, { tsb: -50, todayIso: day.date });
+ok(ad2.sessions.length === 1 && ad2.sessions[0].minutes === 30, 'fatigue -50 → repos');
+const ad3 = adaptDay(day, { tsb: -50, todayIso: addDays(day.date, -5) });
+ok(ad3.sessions === day.sessions, 'pas d’adaptation loin dans le futur');
+
+// --- Vue d'ensemble
+const ov = planOverview(ctx, '2026-11-29');
+ok(ov.length > 25 && ov.at(-1).phase === 'Course', `vue d’ensemble jusqu’à l’IM (${ov.length} semaines)`);
+
+console.log(`${passes} réussis, ${fails} échoué(s)`);
+process.exit(fails ? 1 : 0);

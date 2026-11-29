@@ -1,0 +1,116 @@
+// Point d'entrée : charge l'état, gère la navigation, la synchro Strava et le coach automatique.
+import { kv, activities } from './db.js';
+import * as strava from './strava.js';
+import { commentActivity } from './coach.js';
+import { currentFitness } from './load.js';
+import { capFromCtl, weekPlan, weekCompliance } from './plan.js';
+import { addDays, mondayOf, today } from './util.js';
+import * as todayView from './views/today.js';
+import * as weekView from './views/week.js';
+import * as goalsView from './views/goals.js';
+import * as analyseView from './views/analyse.js';
+import * as settingsView from './views/settings.js';
+
+const VIEWS = { aujourdhui: todayView, semaine: weekView, objectifs: goalsView, analyse: analyseView, reglages: settingsView };
+const el = document.getElementById('view');
+let state;
+
+export async function loadState() {
+  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo] = await Promise.all([
+    kv.get('settings', {}), kv.get('profile', { hoursPerWeek: 8 }), kv.get('goals', []), kv.get('comments', {}),
+    kv.get('reviews', {}), kv.get('overrides', {}), kv.get('lastSync'), activities.all(), strava.isConnected(), kv.get('strava'),
+  ]);
+  const fitness = currentFitness(acts, profile);
+  const actsByDate = new Map();
+  for (const a of acts) { if (!actsByDate.has(a.date)) actsByDate.set(a.date, []); actsByDate.get(a.date).push(a); }
+
+  // Plafond de volume pour cette semaine et la suivante, d'après la forme réelle et l'assiduité récente.
+  const caps = {};
+  if (acts.length) {
+    const m0 = mondayOf(today());
+    const lastWeek = weekPlan(addDays(m0, -7), { profile, goals, caps: {}, overrides });
+    const compliance = weekCompliance(lastWeek, actsByDate, m0);
+    caps[m0] = capFromCtl(fitness.ctl);
+    caps[addDays(m0, 7)] = capFromCtl(fitness.ctl + 3) * (compliance != null && compliance < 0.6 ? 0.85 : 1);
+  }
+  state = {
+    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected,
+    athlete: stravaInfo?.athlete, planCtx: { profile, goals, caps, overrides },
+  };
+  return state;
+}
+
+let toastTimer;
+export function toast(msg, isError = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = isError ? 'error' : '';
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, isError ? 6000 : 3000);
+}
+
+function currentRoute() {
+  const r = location.hash.replace(/^#\//, '').split('/')[0];
+  return VIEWS[r] ? r : 'aujourdhui';
+}
+
+export async function render() {
+  const route = currentRoute();
+  for (const a of document.querySelectorAll('.tabbar a')) a.classList.toggle('active', a.dataset.tab === route);
+  try {
+    await VIEWS[route].render(el, state, app);
+  } catch (e) {
+    console.error(e);
+    el.innerHTML = `<div class="card"><h2>Oups</h2><p>${String(e.message || e)}</p></div>`;
+  }
+}
+
+export async function refresh() { await loadState(); await render(); }
+
+let syncing = false;
+/** Synchronise Strava puis demande au coach de commenter les nouvelles séances récentes (si activé). */
+export async function sync({ silent = false } = {}) {
+  if (syncing) return;
+  syncing = true;
+  try {
+    const added = await strava.sync((m) => { if (!silent) toast(m); });
+    await loadState();
+    if (!silent || added.length) toast(added.length ? `${added.length} nouvelle(s) activité(s).` : 'Déjà à jour.');
+    if (state.settings.autoCoach && added.length && added.length <= 5) {
+      const recent = added.filter((a) => a.date >= addDays(today(), -3) && !state.comments[a.id]);
+      for (const a of recent.slice(-3)) {
+        try { await commentActivity(state, a); } catch (e) { toast(`Coach : ${e.message}`, true); break; }
+      }
+      await loadState();
+    }
+    await render();
+  } catch (e) {
+    if (!silent) toast(e.message, true);
+  } finally { syncing = false; }
+}
+
+export const app = { refresh, render, toast, sync, get state() { return state; } };
+
+async function boot() {
+  try {
+    const athlete = await strava.handleRedirect();
+    if (athlete) { toast(`Strava connecté${athlete.firstname ? ` : ${athlete.firstname}` : ''}. Import en cours…`); }
+  } catch (e) { toast(e.message, true); }
+
+  await loadState();
+  await render();
+  window.addEventListener('hashchange', render);
+
+  if (state.connected) {
+    const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;
+    if (!state.acts.length) sync();
+    else if (stale) sync({ silent: true });
+  }
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+boot();
