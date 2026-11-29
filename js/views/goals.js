@@ -32,7 +32,7 @@ export async function render(el, s, app) {
       <div class="card-head"><h2>Le plan jusqu'à la course</h2><span class="small muted">${overview.length} semaines</span></div>
       <div class="timeline" role="img" aria-label="Volume hebdomadaire prévu par phase">
         ${overview.map((w) => `<div class="wk ph-${w.phase}" style="height:${Math.max(6, (w.hours / maxH) * 100)}%"
-          title="Semaine du ${fmtDate(w.monday, { day: 'numeric', month: 'short' })} : ${w.phase}${w.recovery ? ' (allégée)' : ''}, ${fmtHours(w.hours)}${w.races.length ? ' — ' + w.races.map((r) => r.name).join(', ') : ''}"></div>`).join('')}
+          title="Semaine du ${fmtDate(w.monday, { day: 'numeric', month: 'short' })} : ${w.phase}${w.recovery ? ' (allégée)' : ''}, ${fmtHours(w.hours)}${w.races.length ? ' — ' + esc(w.races.map((r) => r.name).join(', ')) : ''}"></div>`).join('')}
       </div>
       <div class="legend">${PHASES.filter((ph) => overview.some((w) => w.phase === ph)).map((ph) => `<span><i class="ph-${ph}"></i>${ph}</span>`).join('')}</div>
       <p class="hint">Chaque barre est une semaine ; sa hauteur est le volume prévu. Les creux réguliers sont les semaines allégées.</p>
