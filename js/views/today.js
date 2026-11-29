@@ -8,7 +8,7 @@ function dayOf(date, ctx) { return weekPlan(mondayOf(date), ctx).days.find((d) =
 
 function onboarding(s) {
   const steps = [
-    [s.settings.workerUrl && s.settings.appToken && s.settings.stravaClientId, 'Renseigner le Worker et Strava', '#/reglages'],
+    [s.settings.appToken, 'Saisir le code d’accès dans Réglages', '#/reglages'],
     [s.connected, 'Connecter Strava', '#/reglages'],
     [s.goals.length, 'Saisir vos objectifs 2027', '#/objectifs'],
     [s.profile.ftp || s.profile.runThrPace || s.profile.hrMax, 'Renseigner vos repères (FTP, allure seuil, FC max)', '#/objectifs'],

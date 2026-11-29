@@ -1,6 +1,7 @@
 import { kv, exportAll, importAll, resetAll } from '../db.js';
 import * as strava from '../strava.js';
 import { esc } from '../util.js';
+import { DEFAULT_WORKER_URL } from '../config.js';
 import { busy } from './common.js';
 
 export async function render(el, s, app) {
@@ -13,12 +14,13 @@ export async function render(el, s, app) {
       <h2>1. Connexion au Worker</h2>
       <form id="cfg">
         <div class="field"><label for="workerUrl">Adresse du Worker Cloudflare</label>
-          <input id="workerUrl" name="workerUrl" type="url" value="${esc(st.workerUrl || '')}" placeholder="https://coach-tri.monpseudo.workers.dev"></div>
+          <input id="workerUrl" name="workerUrl" type="url" value="${esc(st.workerUrl || DEFAULT_WORKER_URL)}" placeholder="https://coach-tri.monpseudo.workers.dev"></div>
         <div class="field"><label for="appToken">Code d'accès (APP_TOKEN)</label>
           <input id="appToken" name="appToken" type="password" autocomplete="off" value="${esc(st.appToken || '')}">
           <div class="hint">Le même que celui saisi dans Cloudflare. Il reste sur cet appareil.</div></div>
-        <div class="field"><label for="clientId">Client ID Strava</label>
-          <input id="clientId" name="stravaClientId" inputmode="numeric" value="${esc(st.stravaClientId || '')}" placeholder="ex. 123456"></div>
+        <div class="field"><label for="clientId">Client ID Strava (facultatif)</label>
+          <input id="clientId" name="stravaClientId" inputmode="numeric" value="${esc(st.stravaClientId || '')}" placeholder="récupéré automatiquement">
+          <div class="hint">Inutile si le Worker connaît déjà votre application Strava.</div></div>
         <div class="row"><button class="btn primary" type="submit">Enregistrer</button><button class="btn" type="button" id="test">Tester</button></div>
       </form>
     </section>
@@ -26,10 +28,19 @@ export async function render(el, s, app) {
     <section class="card">
       <h2>2. Strava</h2>
       ${s.connected
-        ? `<p>Connecté${s.athlete ? ` : <b>${esc(`${s.athlete.firstname || ''} ${s.athlete.lastname || ''}`.trim())}</b>` : ''}. ${s.acts.length} activités en mémoire.</p>
+        ? `<p>Connecté${s.sharedStrava ? ' (connexion partagée entre vos appareils)' : ''}${s.athlete ? ` : <b>${esc(`${s.athlete.firstname || ''} ${s.athlete.lastname || ''}`.trim())}</b>` : ''}. ${s.acts.length} activités en mémoire.</p>
            <div class="row"><button class="btn primary" id="sync">Synchroniser</button><button class="btn danger" id="logout">Déconnecter</button></div>`
         : `<p class="muted">Pas encore connecté.</p><button class="btn primary" id="login">Connecter Strava</button>`}
       <p class="hint">Adresse de retour à déclarer dans Strava (champ « Authorization Callback Domain ») : <b>${esc(location.hostname)}</b></p>
+    </section>
+
+    <section class="card">
+      <h2>Synchro PC ↔ iPhone</h2>
+      ${s.dataSync?.enabled
+        ? `<p>Active. Objectifs, repères, commentaires et bilans sont partagés entre vos appareils.</p>
+           <p class="hint">Dernier échange : ${new Date(s.dataSync.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</p>`
+        : `<p class="muted">Non configurée : ajoutez la liaison KV « DATA » au Worker (voir README). En attendant, utilisez Exporter / Importer.</p>`}
+      <button class="btn small" id="syncData">Synchroniser maintenant</button>
     </section>
 
     <section class="card">
@@ -60,13 +71,17 @@ export async function render(el, s, app) {
     const f = new FormData(e.target);
     await kv.set('settings', { ...st, workerUrl: String(f.get('workerUrl')).trim(), appToken: String(f.get('appToken')).trim(),
       stravaClientId: String(f.get('stravaClientId')).trim() });
-    app.toast('Réglages enregistrés.');
+    let shared = false;
+    try { shared = await strava.ensureShared(); await app.pullPush(); } catch { /* vérifié par « Tester » */ }
+    app.toast(shared && !s.connected ? 'Réglages enregistrés. Strava et vos données sont récupérés.' : 'Réglages enregistrés.');
+    if (shared && !s.connected) app.sync();
     await app.refresh();
   };
   el.querySelector('#test').onclick = (e) => busy(e.target, 'Test…', async () => {
     try {
       const r = await strava.workerFetch('/');
-      app.toast(`Worker joignable. Coach IA : ${r.coach ? 'actif' : 'non configuré'}.`);
+      app.toast(`Worker joignable. Coach IA : ${r.coach ? 'actif' : 'non configuré'}. Synchro : ${r.sync ? 'active' : 'non configurée'}.`);
+      if (!s.connected && await strava.ensureShared()) { app.toast('Strava récupéré depuis votre autre appareil.'); await app.refresh(); }
     } catch (err) { app.toast(`Échec : ${err.message}. Avez-vous enregistré ?`, true); }
   });
   el.querySelector('#login')?.addEventListener('click', async () => {
@@ -74,8 +89,13 @@ export async function render(el, s, app) {
   });
   el.querySelector('#sync')?.addEventListener('click', () => app.sync());
   el.querySelector('#logout')?.addEventListener('click', async () => {
-    if (!confirm('Déconnecter Strava ? Les activités déjà importées sont conservées.')) return;
+    if (!confirm(s.sharedStrava ? 'Déconnecter Strava sur tous vos appareils ? Les activités déjà importées sont conservées.' : 'Déconnecter Strava ? Les activités déjà importées sont conservées.')) return;
     await strava.disconnect(); await app.refresh();
+  });
+  el.querySelector('#syncData').onclick = (e) => busy(e.target, 'Synchro…', async () => {
+    await app.pullPush();
+    await app.refresh();
+    app.toast(app.state.dataSync?.enabled ? 'Données synchronisées.' : 'Synchro non configurée sur le Worker.');
   });
   el.querySelector('#autoCoach').onchange = async (e) => {
     await kv.set('settings', { ...(await kv.get('settings', {})), autoCoach: e.target.checked });

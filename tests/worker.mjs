@@ -47,5 +47,39 @@ ok(calls[1].init.headers['anthropic-version'] === '2026-10-21', 'version API');
 r = await worker.fetch(req('/coach', { method: 'POST', body: {} }), { ...env, ANTHROPIC_API_KEY: '' });
 ok(r.status === 501, 'coach non configuré');
 
+// --- Connexion Strava partagée et synchro (KV simulé)
+const store = new Map();
+const DATA = {
+  get: async (k, type) => (store.has(k) ? (type === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null),
+  put: async (k, v) => { store.set(k, v); },
+  delete: async (k) => { store.delete(k); },
+};
+const kvEnv = { ...env, DATA };
+r = await worker.fetch(req('/strava/status'), kvEnv);
+let st = await r.json();
+ok(st.shared && !st.connected && st.client_id === '1', 'statut : partage possible, pas encore connecté');
+r = await worker.fetch(req('/strava/api/athlete/activities'), kvEnv);
+ok(r.status === 401, 'API sans connexion partagée → 401');
+await worker.fetch(req('/strava/adopt', { method: 'POST', body: { refresh_token: 'r' } }), kvEnv);
+st = await (await worker.fetch(req('/strava/status'), kvEnv)).json();
+ok(st.connected, 'connexion confiée au Worker');
+// jeton expiré (expires_at = 1) → le Worker doit rafraîchir puis appeler Strava
+calls.length = 0;
+r = await worker.fetch(req('/strava/api/athlete/activities'), kvEnv);
+ok(r.status === 200 && calls[0].url.includes('/oauth/token') && calls[1].init.headers.Authorization === 'Bearer a', 'API via connexion partagée (avec rafraîchissement)');
+
+const sync = async (items) => (await worker.fetch(req('/sync', { method: 'POST', body: { items } }), kvEnv)).json();
+let s1 = await sync({ goals: { value: [{ id: 'pc' }], at: 100 }, comments: { value: { 1: 'a' }, at: 100 } });
+ok(s1.items.goals.value[0].id === 'pc', 'synchro : première écriture');
+let s2 = await sync({ goals: { value: [{ id: 'old' }], at: 50 }, comments: { value: { 2: 'b' }, at: 200 } });
+ok(s2.items.goals.value[0].id === 'pc', 'synchro : la version la plus récente gagne');
+ok(s2.items.comments.value[1] === 'a' && s2.items.comments.value[2] === 'b', 'synchro : commentaires fusionnés');
+let s3 = await sync({ goals: { value: [{ id: 'iphone' }], at: 300 } });
+ok(s3.items.goals.value[0].id === 'iphone' && s3.items.comments.value[2] === 'b', 'synchro : modif iPhone remonte');
+r = await worker.fetch(req('/sync', { method: 'POST', body: {} }), env);
+ok(r.status === 501, 'synchro sans KV → 501');
+await worker.fetch(req('/strava/logout', { method: 'POST' }), kvEnv);
+ok(!(await (await worker.fetch(req('/strava/status'), kvEnv)).json()).connected, 'déconnexion partagée');
+
 console.log(fails ? `${fails} échec(s)` : 'Worker : tous les tests réussis');
 process.exit(fails ? 1 : 0);

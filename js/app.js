@@ -2,6 +2,7 @@
 import { kv, activities } from './db.js';
 import * as strava from './strava.js';
 import { commentActivity } from './coach.js';
+import { syncData } from './sync.js';
 import { currentFitness } from './load.js';
 import { capFromCtl, weekPlan, weekCompliance } from './plan.js';
 import { addDays, mondayOf, today } from './util.js';
@@ -16,9 +17,10 @@ const el = document.getElementById('view');
 let state;
 
 export async function loadState() {
-  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo] = await Promise.all([
+  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync] = await Promise.all([
     kv.get('settings', {}), kv.get('profile', { hoursPerWeek: 8 }), kv.get('goals', []), kv.get('comments', {}),
     kv.get('reviews', {}), kv.get('overrides', {}), kv.get('lastSync'), activities.all(), strava.isConnected(), kv.get('strava'),
+    kv.get('dataSync', {}),
   ]);
   const fitness = currentFitness(acts, profile);
   const actsByDate = new Map();
@@ -34,8 +36,8 @@ export async function loadState() {
     caps[addDays(m0, 7)] = capFromCtl(fitness.ctl + 3) * (compliance != null && compliance < 0.6 ? 0.85 : 1);
   }
   state = {
-    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected,
-    athlete: stravaInfo?.athlete, planCtx: { profile, goals, caps, overrides },
+    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync,
+    athlete: stravaInfo?.athlete, sharedStrava: !!stravaInfo?.shared, planCtx: { profile, goals, caps, overrides },
   };
   return state;
 }
@@ -66,7 +68,21 @@ export async function render() {
   }
 }
 
-export async function refresh() { await loadState(); await render(); }
+export async function refresh() { await loadState(); await render(); scheduleDataSync(); }
+
+// ---------- Synchro PC ↔ iPhone ----------
+let dataTimer, dataSyncing = false;
+/** Échange les données avec le Worker ; recharge l'écran si l'autre appareil a modifié quelque chose. */
+export async function pullPush() {
+  if (dataSyncing) return;
+  dataSyncing = true;
+  try {
+    const changed = await syncData();
+    await loadState();
+    if (changed) await render();
+  } catch (e) { console.warn('Synchro des données :', e.message); } finally { dataSyncing = false; }
+}
+function scheduleDataSync() { clearTimeout(dataTimer); dataTimer = setTimeout(pullPush, 1500); }
 
 let syncing = false;
 /** Synchronise Strava puis demande au coach de commenter les nouvelles séances récentes (si activé). */
@@ -85,12 +101,13 @@ export async function sync({ silent = false } = {}) {
       await loadState();
     }
     await render();
+    scheduleDataSync();
   } catch (e) {
     if (!silent) toast(e.message, true);
   } finally { syncing = false; }
 }
 
-export const app = { refresh, render, toast, sync, get state() { return state; } };
+export const app = { refresh, render, toast, sync, pullPush, get state() { return state; } };
 
 async function boot() {
   try {
@@ -98,9 +115,20 @@ async function boot() {
     if (athlete) { toast(`Strava connecté${athlete.firstname ? ` : ${athlete.firstname}` : ''}. Import en cours…`); }
   } catch (e) { toast(e.message, true); }
 
+  // Connexion Strava partagée et données des autres appareils, avant le premier affichage
+  try { await strava.ensureShared(); } catch (e) { console.warn(e); }
+  try { await syncData(); } catch (e) { console.warn('Synchro des données :', e.message); }
+
   await loadState();
   await render();
   window.addEventListener('hashchange', render);
+  // Retour sur l'app (iPhone qui sort de veille, onglet réactivé) : on se remet à jour
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    pullPush();
+    const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;
+    if (state.connected && stale) sync({ silent: true });
+  });
 
   if (state.connected) {
     const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;

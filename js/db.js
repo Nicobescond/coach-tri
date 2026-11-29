@@ -27,9 +27,18 @@ function tx(store, mode, fn) {
   }));
 }
 
+/** Clés partagées entre appareils (voir sync.js) : chaque écriture est horodatée. */
+export const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides'];
+
 export const kv = {
   get: (key, fallback = null) => tx('kv', 'readonly', (s) => s.get(key)).then((v) => v ?? fallback),
-  set: (key, value) => tx('kv', 'readwrite', (s) => { s.put(value, key); }),
+  set: (key, value, { at } = {}) => tx('kv', 'readwrite', (s) => {
+    s.put(value, key);
+    if (SYNC_KEYS.includes(key)) {
+      const r = s.get('syncMeta');
+      r.onsuccess = () => s.put({ ...(r.result || {}), [key]: at ?? Date.now() }, 'syncMeta');
+    }
+  }),
   del: (key) => tx('kv', 'readwrite', (s) => { s.delete(key); }),
 };
 
@@ -56,5 +65,5 @@ export async function importAll(data) {
 
 export async function resetAll() {
   await activities.clear();
-  for (const k of [...KV_KEYS, 'strava']) await kv.del(k);
+  for (const k of [...KV_KEYS, 'strava', 'syncMeta', 'lastDataSync']) await kv.del(k);
 }

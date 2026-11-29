@@ -1,6 +1,7 @@
 // Strava : connexion OAuth (le secret reste dans le Worker) et import des activités.
 // Les activités Garmin arrivent dans Strava via la synchro automatique Garmin Connect → Strava.
 import { kv, activities } from './db.js';
+import { DEFAULT_WORKER_URL } from './config.js';
 
 const SCOPE = 'read,activity:read_all,profile:read_all';
 
@@ -8,8 +9,9 @@ export function redirectUri() { return location.origin + location.pathname; }
 
 async function settings() {
   const s = await kv.get('settings', {});
-  if (!s.workerUrl || !s.appToken) throw new Error('Renseignez l’adresse du Worker et le code d’accès dans Réglages.');
-  return { ...s, workerUrl: s.workerUrl.replace(/\/+$/, '') };
+  const workerUrl = s.workerUrl || DEFAULT_WORKER_URL;
+  if (!workerUrl || !s.appToken) throw new Error('Renseignez le code d’accès dans Réglages.');
+  return { ...s, workerUrl: workerUrl.replace(/\/+$/, '') };
 }
 
 export async function workerFetch(path, { method = 'GET', body, headers = {} } = {}) {
@@ -27,9 +29,11 @@ export async function workerFetch(path, { method = 'GET', body, headers = {} } =
 
 export async function startLogin() {
   const s = await kv.get('settings', {});
-  if (!s.stravaClientId) throw new Error('Renseignez le Client ID Strava dans Réglages.');
+  let clientId = s.stravaClientId;
+  if (!clientId) clientId = (await workerFetch('/strava/status')).client_id;
+  if (!clientId) throw new Error('Renseignez le Client ID Strava dans Réglages.');
   const u = new URL('https://www.strava.com/oauth/authorize');
-  u.searchParams.set('client_id', s.stravaClientId);
+  u.searchParams.set('client_id', clientId);
   u.searchParams.set('redirect_uri', redirectUri());
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('approval_prompt', 'auto');
@@ -61,12 +65,39 @@ async function saveTokens(tok) {
   });
 }
 
-export async function isConnected() { return !!(await kv.get('strava'))?.refresh_token; }
+export async function isConnected() {
+  const t = await kv.get('strava');
+  return !!(t?.refresh_token || t?.shared);
+}
 
-export async function disconnect() { await kv.del('strava'); }
+/**
+ * Connexion Strava partagée : si le Worker garde la connexion (liaison KV), tous les appareils l'utilisent.
+ * Un appareil déjà connecté localement la confie au Worker ; un nouvel appareil la récupère sans repasser par Strava.
+ */
+export async function ensureShared() {
+  const local = await kv.get('strava');
+  if (local?.shared) return true;
+  let st;
+  try { st = await workerFetch('/strava/status'); } catch { return false; }
+  if (!st.shared) return false;
+  if (!st.connected && local?.refresh_token) {
+    const r = await workerFetch('/strava/adopt', { method: 'POST', body: { refresh_token: local.refresh_token } });
+    st = { connected: true, athlete: r.athlete || local.athlete };
+  }
+  if (!st.connected) return false;
+  await kv.set('strava', { shared: true, athlete: st.athlete || local?.athlete || null });
+  return true;
+}
+
+export async function disconnect() {
+  const t = await kv.get('strava');
+  if (t?.shared) await workerFetch('/strava/logout', { method: 'POST' });
+  await kv.del('strava');
+}
 
 async function accessToken() {
   const t = await kv.get('strava');
+  if (t?.shared) return null; // le Worker utilise la connexion partagée
   if (!t?.refresh_token) throw new Error('Strava n’est pas connecté.');
   if (t.expires_at * 1000 > Date.now() + 120000) return t.access_token;
   const tok = await workerFetch('/strava/refresh', { method: 'POST', body: { refresh_token: t.refresh_token } });
@@ -76,7 +107,12 @@ async function accessToken() {
 
 async function api(path) {
   const token = await accessToken();
-  return workerFetch('/strava/api/' + path.replace(/^\//, ''), { headers: { Authorization: `Bearer ${token}` } });
+  try {
+    return await workerFetch('/strava/api/' + path.replace(/^\//, ''), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch (e) {
+    if (/Strava non connecté/.test(e.message)) await kv.del('strava');
+    throw e;
+  }
 }
 
 const SPORT_MAP = {

@@ -16,7 +16,8 @@ Les données restent dans le navigateur de l'appareil. Le dépôt GitHub ne cont
 | `index.html`, `css/`, `js/` | L'application (HTML/JS pur, aucun outil à installer) |
 | `js/plan.js` | Plan d'entraînement : phases, semaines types, adaptation |
 | `js/load.js` | Charge : TSS, forme (CTL), fatigue (ATL), fraîcheur (TSB) |
-| `worker/worker.js` | Petit serveur Cloudflare qui garde les secrets Strava et Claude |
+| `worker/worker.js` | Petit serveur Cloudflare : secrets Strava et Claude, connexion Strava partagée, synchro |
+| `js/sync.js` | Synchro PC ↔ iPhone via le Worker |
 | `tests/` | Tests du moteur et du Worker, page de démonstration |
 
 ## Installation (environ 30 minutes, une seule fois)
@@ -51,17 +52,26 @@ Chaque activité de la montre arrivera dans Strava automatiquement.
 | `ALLOWED_ORIGIN` | Text | `https://VOTRE-PSEUDO.github.io` |
 | `ANTHROPIC_API_KEY` | Secret | *facultatif* : clé API Claude (console.anthropic.com) pour le coach IA |
 
-5. Notez l'adresse du Worker, du type `https://coach-tri.VOTRE-COMPTE.workers.dev`.
+5. Notez l'adresse du Worker, du type `https://coach-tri.VOTRE-COMPTE.workers.dev`, et reportez-la dans `js/config.js`.
+
+### 4 bis. Synchro entre appareils (PC ↔ iPhone)
+1. Cloudflare : **Storage & Databases → Workers KV → Create instance**, nom `coach-tri-data`.
+2. Worker `coach-tri` → **Settings → Bindings → Add binding → KV namespace** :
+   *Variable name* `DATA`, *KV namespace* `coach-tri-data` → **Deploy**.
+
+Effets : objectifs, repères, commentaires du coach, bilans et ajustements sont partagés entre vos appareils
+(la modification la plus récente l'emporte), et la connexion Strava est gardée par le Worker :
+un nouvel appareil n'a besoin que du **code d'accès**.
 
 ### 5. Premier lancement
-1. Ouvrez l'application → **Réglages** : adresse du Worker, code d'accès (`APP_TOKEN`), Client ID Strava → **Enregistrer**, puis **Tester**.
+1. Ouvrez l'application → **Réglages** : code d'accès (`APP_TOKEN`) → **Enregistrer**, puis **Tester**
+   (l'adresse du Worker est préremplie, le Client ID Strava est fourni par le Worker).
 2. **Connecter Strava** → autorisez l'accès aux activités. L'historique des 13 derniers mois est importé.
 3. **Objectifs** : ajoutez vos courses 2027 (une en priorité **A**) et vos repères (FTP, allure seuil, CSS, FC max, heures par semaine).
 4. Sur iPhone : ouvrez l'adresse dans **Safari → Partager → Sur l'écran d'accueil**.
 
-> Sur iPhone, l'application installée sur l'écran d'accueil a sa propre mémoire, séparée de Safari.
-> Faites la connexion Strava **depuis l'icône de l'écran d'accueil**. Pour reprendre les données d'un autre appareil :
-> Réglages → Exporter, puis Importer sur le nouvel appareil.
+> Sur un deuxième appareil (iPhone), avec la synchro (4 bis) : installez l'app, saisissez le code d'accès, c'est tout.
+> Strava, objectifs et repères sont récupérés automatiquement. Sans la synchro : Réglages → Exporter / Importer.
 
 ## Utilisation au quotidien
 
@@ -101,5 +111,6 @@ Modifiez les fichiers, augmentez `VERSION` dans `sw.js`, puis envoyez sur GitHub
 
 ## Limites connues
 - Les données de bien-être Garmin (sommeil, VFC, Body Battery) ne passent pas par Strava : elles ne sont pas encore utilisées.
-- Les données sont par appareil : utilisez Exporter / Importer pour passer de l'iPhone au PC.
+- Sans la liaison KV `DATA`, les données restent par appareil (Exporter / Importer).
+- Synchro : si le même élément est modifié sur deux appareils à la fois, la dernière modification l'emporte.
 - Coût du coach IA : de l'ordre d'un centime par commentaire, quelques centimes par bilan hebdomadaire.
