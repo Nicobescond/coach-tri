@@ -4,6 +4,10 @@ import { commentActivity } from '../coach.js';
 import { addDays, mondayOf, today, fmtDate, esc, daysBetween, fmtHours } from '../util.js';
 import { sessionHTML, activityHTML, busy } from './common.js';
 
+const TRIATHLON_SPORTS = [
+  ['swim', 'Natation'], ['bike', 'Vélo'], ['run', 'Course à pied'],
+];
+
 function dayOf(date, ctx) { return weekPlan(mondayOf(date), ctx).days.find((d) => d.date === date); }
 
 function onboarding(s) {
@@ -42,6 +46,13 @@ export async function render(el, s, app) {
   el.innerHTML = `
     <h1>Aujourd'hui</h1>
     <p class="sub">${esc(fmtDate(t))}</p>
+    <section class="sport-gallery" aria-label="Les disciplines du triathlon">
+      ${TRIATHLON_SPORTS.map(([sport, label]) => `
+        <figure class="sport-photo ${sport}">
+          <img src="images/${sport}.webp" alt="" width="720" height="480">
+          <figcaption><span class="dot ${sport}"></span>${label}</figcaption>
+        </figure>`).join('')}
+    </section>
     ${onboarding(s)}
     <div class="row" style="margin-bottom:12px">
       <span class="badge accent">${esc(info.phase)}${info.recovery ? ' · semaine allégée' : ''}</span>
