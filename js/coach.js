@@ -4,6 +4,12 @@ import { workerFetch } from './strava.js';
 import { activityTSS } from './load.js';
 import { phaseInfo, weekPlan, RACE_TYPES } from './plan.js';
 import { addDays, mondayOf, today, fmtDuration, fmtPace, SPORTS, fmtDate } from './util.js';
+import { wellnessLines } from './wellness.js';
+
+function recoveryBlock(state) {
+  const w = wellnessLines(state.wellness, today());
+  return w ? `\n\n## Récupération (Garmin, 7 dernières nuits)\n${w}` : '';
+}
 
 const SYSTEM = `Tu es l'entraîneur personnel d'un athlète d'endurance (triathlon, course, vélo).
 Tu tutoies l'athlète, tu écris en français, de façon directe, concrète et bienveillante.
@@ -74,7 +80,7 @@ function context(state) {
 ## Situation\nAujourd'hui : ${today()}. Phase : ${info.phase}${info.recovery ? ' (semaine allégée)' : ''}${info.race ? `, course cible ${info.race.name} dans ${info.weeksToRace} semaine(s)` : ''}.
 Forme (CTL) ${f.ctl}, fatigue (ATL) ${f.atl}, fraîcheur (TSB) ${f.tsb}.
 
-## 4 dernières semaines\n${weeklyHistory(state.acts, state.profile)}`;
+## 4 dernières semaines\n${weeklyHistory(state.acts, state.profile)}${recoveryBlock(state)}`;
 }
 
 function extractJson(resp) {

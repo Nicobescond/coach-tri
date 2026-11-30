@@ -270,7 +270,7 @@ export function weekCompliance(week, actsByDate, upTo = today()) {
  * Adaptation automatique des séances d'aujourd'hui et de demain selon la fraîcheur,
  * et signalement d'une séance clé manquée hier.
  */
-export function adaptDay(day, { tsb, todayIso = today(), yesterday }) {
+export function adaptDay(day, { tsb, todayIso = today(), yesterday, recovery }) {
   const notes = [];
   const offset = daysBetween(todayIso, day.date);
   if (offset < 0 || offset > 1) return { sessions: day.sessions, notes };
@@ -290,6 +290,20 @@ export function adaptDay(day, { tsb, todayIso = today(), yesterday }) {
       detail: `Fatigue élevée (fraîcheur ${tsb}) : faire la même durée réduite, tout en zone 2, sans intensité.`,
     } : s));
     if (sessions.some((s) => s.adapted)) notes.push(`Fatigue élevée (fraîcheur ${tsb}) : les séances intenses sont allégées.`);
+  }
+
+  // Données Garmin de la nuit (VFC, FC au repos, sommeil) : allège l'intensité du jour si la récupération est mauvaise
+  if (!hasRace && offset === 0 && recovery && recovery.level !== 'ok' && !sessions.some((s) => s.adapted)) {
+    const why = recovery.reasons.join(', ');
+    sessions = sessions.map((s) => (KEY_KINDS.has(s.kind) ? {
+      ...s, kind: 'endurance', key: false, adapted: true,
+      minutes: round5(s.minutes * (recovery.level === 'bad' ? 0.6 : 0.75)),
+      title: `${s.title} → allégée`,
+      detail: `Récupération insuffisante (${why}) : même séance raccourcie, tout en zone 2, sans intensité.`,
+    } : s));
+    const touched = sessions.some((s) => s.adapted);
+    notes.push(`Récupération insuffisante : ${why}. ${touched ? 'Les séances intenses du jour sont allégées.' : 'Restez à une intensité facile.'}`
+      + (recovery.level === 'bad' ? ' Si vous vous sentez mal, prenez plutôt une journée de repos.' : ''));
   }
 
   if (offset === 0 && yesterday) {

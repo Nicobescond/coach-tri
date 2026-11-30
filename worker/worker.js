@@ -9,12 +9,13 @@
 //   ANTHROPIC_API_KEY     (secret)  facultatif : active le coach IA
 //   CLAUDE_MODEL          (texte)   facultatif : défaut claude-sonnet-5-5
 // Liaison (Settings → Bindings) :
-//   DATA                  (KV namespace) facultatif : synchro entre appareils + connexion Strava partagée
+//   DATA                  (KV namespace) facultatif : synchro entre appareils, connexion Strava partagée,
+//                         clé Garmin et données de récupération (sommeil, VFC…) envoyées par garmin/garmin_sync.py
 
 const STRAVA = 'https://www.strava.com';
 const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
-const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides'];
-const DICT_KEYS = new Set(['comments', 'reviews']); // fusion entrée par entrée
+const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness'];
+const DICT_KEYS = new Set(['comments', 'reviews', 'wellness']); // fusion entrée par entrée
 
 function cors(env, req) {
   const allowed = env.ALLOWED_ORIGIN || '*';
@@ -173,6 +174,37 @@ export default {
       if (p === '/sync' && req.method === 'POST') {
         if (!env.DATA) return json({ error: 'Synchro non configurée (liaison KV « DATA » absente du Worker).' }, 501, h);
         return json({ items: await syncData(env, await req.json()) }, 200, h);
+      }
+
+      // ---------- Garmin (via garmin/garmin_sync.py) ----------
+      if (p.startsWith('/garmin/') || p === '/wellness') {
+        if (!env.DATA) return json({ error: 'Liaison KV « DATA » absente du Worker.' }, 501, h);
+      }
+      if (p === '/garmin/tokens' && req.method === 'GET') {
+        return json({ tokens: await env.DATA.get('garmin_tokens') }, 200, h);
+      }
+      if (p === '/garmin/tokens' && req.method === 'POST') {
+        const { tokens } = await req.json();
+        if (typeof tokens !== 'string' || tokens.length > 20000) return json({ error: 'Jetons invalides' }, 400, h);
+        await env.DATA.put('garmin_tokens', tokens);
+        return json({ ok: true }, 200, h);
+      }
+      if (p === '/garmin/status') {
+        return json({ connected: !!(await env.DATA.get('garmin_tokens')), last: await env.DATA.get('garmin_last', 'json') }, 200, h);
+      }
+      if (p === '/garmin/logout' && req.method === 'POST') {
+        await env.DATA.delete('garmin_tokens');
+        return json({ ok: true }, 200, h);
+      }
+      if (p === '/wellness' && req.method === 'POST') {
+        const { days } = await req.json();
+        const clean = {};
+        for (const [d, rec] of Object.entries(days || {})) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(d) && rec && typeof rec === 'object') clean[d] = rec;
+        }
+        await syncData(env, { items: { wellness: { value: clean, at: Date.now() } } });
+        await env.DATA.put('garmin_last', JSON.stringify({ at: new Date().toISOString(), days: Object.keys(clean).length }));
+        return json({ ok: true, days: Object.keys(clean).length }, 200, h);
       }
 
       if (p === '/coach' && req.method === 'POST') {

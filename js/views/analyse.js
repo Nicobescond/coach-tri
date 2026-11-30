@@ -45,6 +45,11 @@ export async function render(el, s) {
       <h2>Volume hebdomadaire</h2>
       <div class="chart-box"><canvas id="vol" aria-label="Heures par semaine et par sport"></canvas></div>
     </section>
+    ${Object.keys(s.wellness || {}).length ? `<section class="card">
+      <h2>Récupération (Garmin)</h2>
+      <div class="chart-box"><canvas id="rec" aria-label="VFC, FC au repos et sommeil sur 60 jours"></canvas></div>
+      <p class="hint">Une VFC qui baisse et une FC au repos qui monte plusieurs jours de suite signalent une fatigue qui s'accumule.</p>
+    </section>` : ''}
     <section class="card">
       <h2>Repères des 12 derniers mois</h2>
       ${ref('Meilleure allure sur 10 km et plus', r10, r10 ? `${fmtPace(r10.movingTime / (r10.distance / 1000))}/km` : '–')}
@@ -100,4 +105,31 @@ export async function render(el, s) {
       },
     },
   }));
+
+  // Récupération Garmin sur 60 jours : VFC et FC au repos (courbes), sommeil (barres)
+  const rec = el.querySelector('#rec');
+  if (rec) {
+    const days = [];
+    for (let i = 59; i >= 0; i--) days.push(addDays(t, -i));
+    const w = s.wellness || {};
+    const val = (k) => days.map((d) => (Number.isFinite(w[d]?.[k]) ? w[d][k] : null));
+    charts.push(new Chart(rec, {
+      data: {
+        labels: days,
+        datasets: [
+          { type: 'line', label: 'VFC (ms)', data: val('hrv'), borderColor: css('--accent'), borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'y' },
+          { type: 'line', label: 'FC au repos', data: val('rhr'), borderColor: css('--bad'), borderWidth: 1.5, pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'y' },
+          { type: 'bar', label: 'Sommeil (h)', data: val('sleepH'), backgroundColor: css('--surface-2'), borderColor: css('--border'), borderWidth: 1, yAxisID: 'y2' },
+        ],
+      },
+      options: {
+        ...common,
+        scales: {
+          x: { ticks: { color: muted, maxTicksLimit: 6, callback: (v) => fmtDate(days[v], { day: 'numeric', month: 'short' }) }, grid: { display: false } },
+          y: { position: 'left', ticks: { color: muted }, grid: { color: grid } },
+          y2: { position: 'right', min: 0, max: 12, ticks: { color: muted, callback: (v) => `${v} h` }, grid: { display: false } },
+        },
+      },
+    }));
+  }
 }

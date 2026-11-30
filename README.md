@@ -63,6 +63,19 @@ Effets : objectifs, repères, commentaires du coach, bilans et ajustements sont 
 (la modification la plus récente l'emporte), et la connexion Strava est gardée par le Worker :
 un nouvel appareil n'a besoin que du **code d'accès**.
 
+### 4 ter. Garmin : sommeil, VFC, FC au repos, Body Battery (facultatif)
+Garmin n'ouvre pas ces données aux particuliers : on utilise la bibliothèque non officielle `garminconnect`.
+1. Mettez à jour le code du Worker (`worker/worker.js`) : il range la clé Garmin et reçoit les données (liaison KV `DATA` nécessaire).
+2. Sur le PC, double-cliquez sur `garmin/Connexion Garmin.cmd` : code d'accès Coach Tri, email et mot de passe Garmin,
+   code reçu par mail/SMS. Le mot de passe n'est enregistré nulle part ; seule la clé de connexion est confiée au Worker.
+   Les 21 derniers jours sont envoyés immédiatement.
+3. GitHub → dépôt → **Settings → Secrets and variables → Actions → New repository secret** : `APP_TOKEN` = votre code d'accès.
+4. GitHub → **Actions → Garmin vers Coach Tri → Run workflow** pour tester. Ensuite la récupération tourne seule chaque matin.
+
+L'app affiche un cadre **Récupération**, allège la séance intense du jour si VFC, FC au repos ou sommeil sont mauvais,
+et transmet ces données au coach IA. Si la récupération s'arrête (changement côté Garmin, clé expirée), relancez l'étape 2.
+GitHub suspend les tâches planifiées d'un dépôt sans modification depuis 60 jours : il suffit alors de la réactiver dans l'onglet Actions.
+
 ### 5. Premier lancement
 1. Ouvrez l'application → **Réglages** : code d'accès (`APP_TOKEN`) → **Enregistrer**, puis **Tester**
    (l'adresse du Worker est préremplie, le Client ID Strava est fourni par le Worker).

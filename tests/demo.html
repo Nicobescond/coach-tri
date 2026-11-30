@@ -39,6 +39,15 @@
   ]);
   const last = acts[acts.length - 1];
   await kv.set('comments', { [last.id]: { commentaire: 'Exemple de commentaire du coach : séance bien gérée, allure régulière et fréquence cardiaque maîtrisée.', points_cles: ['Bonne régularité', 'Pense à t’hydrater'], alerte: '' } });
+  const wellness = {};
+  for (let i = 59; i >= 0; i--) {
+    const d = addDays(today(), -i);
+    const k = Math.sin(i / 4);
+    wellness[d] = { sleepH: 7 + k * 0.8, sleepScore: Math.round(75 + k * 10), hrv: Math.round(63 + k * 6), hrvStatus: 'BALANCED', hrvLow: 55, hrvHigh: 72,
+      rhr: Math.round(48 - k * 2), bbHigh: Math.round(80 + k * 10), stress: Math.round(28 - k * 5), readiness: Math.round(65 + k * 15) };
+  }
+  wellness[today()] = { ...wellness[today()], hrv: 49, sleepH: 5.4, sleepScore: 52, readiness: 30 };
+  await kv.set('wellness', wellness);
   await kv.set('settings', { workerUrl: 'https://exemple.workers.dev', appToken: 'demo', stravaClientId: '0' });
   await kv.set('lastSync', new Date().toISOString());
   location.replace('../index.html' + (location.hash || '#/aujourdhui'));

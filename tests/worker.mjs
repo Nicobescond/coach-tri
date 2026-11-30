@@ -78,6 +78,20 @@ let s3 = await sync({ goals: { value: [{ id: 'iphone' }], at: 300 } });
 ok(s3.items.goals.value[0].id === 'iphone' && s3.items.comments.value[2] === 'b', 'synchro : modif iPhone remonte');
 r = await worker.fetch(req('/sync', { method: 'POST', body: {} }), env);
 ok(r.status === 501, 'synchro sans KV → 501');
+// --- Garmin : clé de connexion + données de récupération
+r = await worker.fetch(req('/garmin/tokens'), kvEnv);
+ok((await r.json()).tokens === null, 'Garmin : pas de clé au départ');
+await worker.fetch(req('/garmin/tokens', { method: 'POST', body: { tokens: '{"di_token":"x"}' } }), kvEnv);
+ok((await (await worker.fetch(req('/garmin/tokens'), kvEnv)).json()).tokens === '{"di_token":"x"}', 'Garmin : clé enregistrée et relue');
+r = await worker.fetch(req('/wellness', { method: 'POST', body: { days: { '2026-11-29': { hrv: 60 }, 'mauvaise-date': { hrv: 1 } } } }), kvEnv);
+ok((await r.json()).days === 1, 'récupération : dates invalides ignorées');
+await worker.fetch(req('/wellness', { method: 'POST', body: { days: { '2026-11-30': { hrv: 62 } } } }), kvEnv);
+const sw = await sync({});
+ok(sw.items.wellness.value['2026-11-29'].hrv === 60 && sw.items.wellness.value['2026-11-30'].hrv === 62, 'récupération : jours fusionnés et transmis aux appareils');
+ok((await (await worker.fetch(req('/garmin/status'), kvEnv)).json()).connected, 'Garmin : statut connecté');
+r = await worker.fetch(req('/garmin/tokens'), env);
+ok(r.status === 501, 'Garmin sans KV → 501');
+
 await worker.fetch(req('/strava/logout', { method: 'POST' }), kvEnv);
 ok(!(await (await worker.fetch(req('/strava/status'), kvEnv)).json()).connected, 'déconnexion partagée');
 

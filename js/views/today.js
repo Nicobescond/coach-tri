@@ -3,6 +3,31 @@ import { tsbLabel } from '../load.js';
 import { commentActivity } from '../coach.js';
 import { addDays, mondayOf, today, fmtDate, esc, daysBetween, fmtHours } from '../util.js';
 import { sessionHTML, activityHTML, busy } from './common.js';
+import { recoverySummary, fmtH } from '../wellness.js';
+
+/** Cadre « Récupération » (données Garmin de la nuit). */
+function recoveryHTML(r) {
+  if (!r) return '';
+  const x = r.rec;
+  const tone = (bad, warn) => (bad ? 'bad' : warn ? 'warn' : 'good');
+  const tiles = [];
+  if (Number.isFinite(x.sleepH)) tiles.push(['Sommeil', fmtH(x.sleepH), Number.isFinite(x.sleepScore) ? `score ${x.sleepScore}` : '', tone(x.sleepH < 6, x.sleepH < 7)]);
+  if (Number.isFinite(x.hrv)) tiles.push(['VFC (HRV)', `${Math.round(x.hrv)} ms`, r.avg.hrv ? `moy. 7 j : ${Math.round(r.avg.hrv)}` : (x.hrvStatus || ''), tone(Number.isFinite(x.hrvLow) && x.hrv < x.hrvLow, r.avg.hrv && x.hrv < r.avg.hrv * 0.95)]);
+  if (Number.isFinite(x.rhr)) tiles.push(['FC au repos', `${x.rhr}`, r.avg.rhr ? `moy. 7 j : ${Math.round(r.avg.rhr)}` : '', tone(r.avg.rhr && x.rhr >= r.avg.rhr + 5, r.avg.rhr && x.rhr >= r.avg.rhr + 3)]);
+  if (Number.isFinite(x.bbHigh)) tiles.push(['Body Battery', `${x.bbHigh}`, 'maximum du jour', tone(x.bbHigh < 30, x.bbHigh < 60)]);
+  if (Number.isFinite(x.readiness)) tiles.push(['Disponibilité', `${x.readiness}`, 'Garmin', tone(x.readiness < 25, x.readiness < 50)]);
+  if (Number.isFinite(x.stress)) tiles.push(['Stress', `${x.stress}`, 'moyenne', tone(x.stress > 50, x.stress > 35)]);
+  if (!tiles.length) return '';
+  const msg = r.level === 'ok'
+    ? (r.fresh ? 'Bonne récupération : séance prévue maintenue.' : 'Données de la nuit pas encore arrivées : affichage de la veille.')
+    : `À surveiller : ${r.reasons.join(', ')}.`;
+  return `<section class="card">
+    <div class="card-head"><h2>Récupération</h2><span class="small muted">Garmin · nuit du ${esc(fmtDate(r.date, { day: 'numeric', month: 'short' }))}</span></div>
+    <div class="tiles">${tiles.map(([label, value, sub, t]) => `<div class="tile"><div class="label">${label}</div>
+      <div class="value num tone-${t}">${esc(value)}</div><div class="small muted">${esc(sub)}</div></div>`).join('')}</div>
+    <p class="small tone-${r.level === 'ok' ? 'good' : r.level === 'low' ? 'warn' : 'bad'}" style="margin:10px 0 0">${esc(msg)}</p>
+  </section>`;
+}
 
 const TRIATHLON_SPORTS = [
   ['swim', 'Natation'], ['bike', 'Vélo'], ['run', 'Course à pied'],
@@ -32,7 +57,8 @@ export async function render(el, s, app) {
 
   const yDay = dayOf(addDays(t, -1), ctx);
   const yesterday = matchDay(yDay.sessions, s.actsByDate.get(yDay.date) || [], true);
-  const todayAdapted = adaptDay(dayOf(t, ctx), { tsb: s.fitness.tsb, todayIso: t, yesterday });
+  const recovery = recoverySummary(s.wellness, t);
+  const todayAdapted = adaptDay(dayOf(t, ctx), { tsb: s.fitness.tsb, todayIso: t, yesterday, recovery });
   const m = matchDay(todayAdapted.sessions, s.actsByDate.get(t) || [], false);
   const tomorrow = adaptDay(dayOf(addDays(t, 1), ctx), { tsb: s.fitness.tsb, todayIso: t });
 
@@ -68,6 +94,8 @@ export async function render(el, s, app) {
       ${m.items.length ? m.items.map((it) => sessionHTML(it.session, it)).join('') : '<p class="muted">Repos. Profitez-en pour bien dormir et vous étirer.</p>'}
       ${m.extras.length ? `<p class="small muted" style="margin-top:8px">Aussi fait aujourd'hui : ${m.extras.map((a) => esc(a.name)).join(', ')}</p>` : ''}
     </section>
+
+    ${recoveryHTML(recovery)}
 
     <section class="card">
       <div class="card-head"><h2>Votre forme</h2><a class="small" href="#/analyse">Voir l'évolution</a></div>

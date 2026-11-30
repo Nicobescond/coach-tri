@@ -47,6 +47,14 @@ export async function render(el, s, app) {
       <h2>3. Garmin</h2>
       <p>Les activités de votre montre passent par Strava. Dans l'application <b>Garmin Connect</b> : Plus → Paramètres → Applications connectées → Strava → Connecter, puis activez l'envoi des activités.</p>
       <p class="hint">Chaque séance enregistrée sur la montre arrive dans Strava en une minute environ, puis ici à la synchronisation suivante.</p>
+      <h3 style="margin-top:14px">Sommeil, VFC, FC au repos, Body Battery</h3>
+      ${(() => {
+        const days = Object.keys(s.wellness || {}).sort();
+        return days.length
+          ? `<p>Connecté. Dernières données : <b>${esc(new Date(days.at(-1) + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</b> (${days.length} jours en mémoire).</p>
+             <p class="hint">Récupérées automatiquement chaque matin par GitHub. Si elles s'arrêtent, relancez « Connexion Garmin » sur le PC.</p>`
+          : `<p class="muted">Pas encore connecté. Sur le PC, double-cliquez sur <b>garmin\\Connexion Garmin.cmd</b> dans le dossier de l'application.</p>`;
+      })()}
     </section>
 
     <section class="card">

@@ -2,6 +2,7 @@
 import { activityTSS, fitnessSeries, currentFitness } from '../js/load.js';
 import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl } from '../js/plan.js';
 import { addDays, mondayOf, parsePace, fmtPace, dayIndex } from '../js/util.js';
+import { recoverySummary, wellnessLines } from '../js/wellness.js';
 
 let fails = 0, passes = 0;
 function ok(cond, msg) { if (cond) passes++; else { fails++; console.error('ÉCHEC :', msg); } }
@@ -79,6 +80,25 @@ ok(ad3.sessions === day.sessions, 'pas d’adaptation loin dans le futur');
 // --- Vue d'ensemble
 const ov = planOverview(ctx, '2026-11-29');
 ok(ov.length > 25 && ov.at(-1).phase === 'Course', `vue d’ensemble jusqu’à l’IM (${ov.length} semaines)`);
+
+// --- Récupération Garmin
+const W = {};
+for (let i = 1; i <= 7; i++) W[addDays('2026-11-30', -i)] = { hrv: 65, rhr: 48, sleepH: 7.5 };
+W['2026-11-30'] = { hrv: 66, rhr: 47, sleepH: 7.8 };
+ok(recoverySummary(W, '2026-11-30').level === 'ok', 'récupération normale → ok');
+W['2026-11-30'] = { hrv: 50, rhr: 47, sleepH: 7.8 };
+const r1 = recoverySummary(W, '2026-11-30');
+ok(r1.level === 'low' && r1.reasons[0].startsWith('VFC basse'), 'VFC basse → alerte légère');
+W['2026-11-30'] = { hrv: 50, rhr: 55, sleepH: 5.2 };
+ok(recoverySummary(W, '2026-11-30').level === 'bad', 'VFC + FC repos + nuit courte → alerte forte');
+delete W['2026-11-30'];
+ok(recoverySummary(W, '2026-11-30').level === 'ok' && recoverySummary(W, '2026-11-30').date === '2026-11-29', 'nuit pas encore arrivée → veille, sans alerte');
+ok(recoverySummary({}, '2026-11-30') === null, 'aucune donnée → null');
+const dayR = w.days[1];
+const adR = adaptDay(dayR, { tsb: 0, todayIso: dayR.date, recovery: { level: 'low', reasons: ['VFC basse'] } });
+ok(adR.sessions.every((x) => !x.key) && adR.notes[0].includes('VFC basse'), 'mauvaise récupération → séance intense allégée');
+ok(adaptDay(dayR, { tsb: 0, todayIso: dayR.date, recovery: { level: 'ok', reasons: [] } }).sessions === dayR.sessions, 'bonne récupération → plan inchangé');
+ok(wellnessLines(W, '2026-11-30').includes('VFC 65 ms'), 'texte pour le coach');
 
 console.log(`${passes} réussis, ${fails} échoué(s)`);
 process.exit(fails ? 1 : 0);
