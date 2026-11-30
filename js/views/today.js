@@ -81,7 +81,7 @@ export async function render(el, s, app) {
           <figcaption><span class="dot ${sport}"></span>${label}</figcaption>
         </figure>`).join('')}
     </section>
-    ${onboarding(s)}
+    ${s.demo ? '' : onboarding(s)}
     <div class="row" style="margin-bottom:12px">
       <span class="badge accent">${esc(info.phase)}${info.recovery ? ' · semaine allégée' : ''}</span>
       ${raceLine ? `<span class="badge">${raceLine}</span>` : ''}
@@ -118,15 +118,15 @@ export async function render(el, s, app) {
 
     <section class="card">
       <div class="card-head"><h2>Dernière activité</h2><a class="small" href="#/semaine">Toute la semaine</a></div>
-      ${last ? activityHTML(last, s.profile, s.comments[last.id]) : '<p class="muted">Aucune activité importée pour l’instant.</p>'}
+      ${last ? activityHTML(last, s.profile, s.comments[last.id], { withCoachButton: !s.demo }) : '<p class="muted">Aucune activité importée pour l’instant.</p>'}
     </section>
 
-    <div class="row spread">
+    ${s.demo ? '' : `<div class="row spread">
       <span class="small muted">${syncText}</span>
       <button class="btn primary" id="sync" ${s.connected ? '' : 'disabled'}>Synchroniser Strava</button>
-    </div>`;
+    </div>`}`;
 
-  el.querySelector('#sync').onclick = () => app.sync();
+  el.querySelector('#sync')?.addEventListener('click', () => app.sync());
   bindSuggestions(el, s, app, kv, resolveSuggestion);
   for (const b of el.querySelectorAll('[data-coach]')) {
     b.onclick = () => busy(b, 'Le coach réfléchit…', async () => {

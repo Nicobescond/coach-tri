@@ -1,5 +1,5 @@
 // Point d'entrée : charge l'état, gère la navigation, la synchro Strava et le coach automatique.
-import { kv, activities } from './db.js';
+import { kv, activities, demoMode } from './db.js';
 import * as strava from './strava.js';
 import { commentActivity } from './coach.js';
 import { syncData } from './sync.js';
@@ -19,7 +19,7 @@ let state, lastTodayRender;
 export async function loadState() {
   const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync, wellness, garminMetrics] = await Promise.all([
     kv.get('settings', {}), kv.get('profile', { hoursPerWeek: 8 }), kv.get('goals', []), kv.get('comments', {}),
-    kv.get('reviews', {}), kv.get('overrides', {}), kv.get('lastSync'), activities.all(), strava.isConnected(), kv.get('strava'),
+    kv.get('reviews', {}), kv.get('overrides', {}), kv.get('lastSync'), activities.all(), demoMode ? false : strava.isConnected(), kv.get('strava'),
     kv.get('dataSync', {}), kv.get('wellness', {}), kv.get('garminMetrics'),
   ]);
   const fitness = currentFitness(acts, profile);
@@ -36,7 +36,7 @@ export async function loadState() {
     caps[addDays(m0, 7)] = capFromCtl(fitness.ctl + 3) * (compliance != null && compliance < 0.6 ? 0.85 : 1);
   }
   state = {
-    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics,
+    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics, demo: demoMode,
     athlete: stravaInfo?.athlete, sharedStrava: !!stravaInfo?.shared, planCtx: { profile, goals, caps, overrides },
   };
   return state;
@@ -54,7 +54,7 @@ export function toast(msg, isError = false) {
 
 function currentRoute() {
   const r = location.hash.replace(/^#\//, '').split('/')[0];
-  return VIEWS[r] ? r : 'aujourdhui';
+  return Object.hasOwn(VIEWS, r) && !(demoMode && r === 'reglages') ? r : 'aujourdhui';
 }
 
 export async function render() {
@@ -76,7 +76,7 @@ export async function refresh() { await loadState(); await render(); scheduleDat
 let dataTimer, dataSyncing = false;
 /** Échange les données avec le Worker ; recharge l'écran si l'autre appareil a modifié quelque chose. */
 export async function pullPush() {
-  if (dataSyncing) return;
+  if (demoMode || dataSyncing) return;
   dataSyncing = true;
   try {
     const changed = await syncData();
@@ -84,12 +84,16 @@ export async function pullPush() {
     if (changed) await render();
   } catch (e) { console.warn('Synchro des données :', e.message); } finally { dataSyncing = false; }
 }
-function scheduleDataSync() { clearTimeout(dataTimer); dataTimer = setTimeout(pullPush, 1500); }
+function scheduleDataSync() {
+  if (demoMode) return;
+  clearTimeout(dataTimer);
+  dataTimer = setTimeout(pullPush, 1500);
+}
 
 let syncing = false;
 /** Synchronise Strava puis demande au coach de commenter les nouvelles séances récentes (si activé). */
 export async function sync({ silent = false } = {}) {
-  if (syncing) return;
+  if (demoMode || syncing) return;
   syncing = true;
   try {
     const added = await strava.sync((m) => { if (!silent) toast(m); });
@@ -131,14 +135,22 @@ function watchForAppUpdates() {
 
 async function boot() {
   watchForAppUpdates();
-  try {
-    const athlete = await strava.handleRedirect();
-    if (athlete) { toast(`Strava connecté${athlete.firstname ? ` : ${athlete.firstname}` : ''}. Import en cours…`); }
-  } catch (e) { toast(e.message, true); }
+  if (demoMode) {
+    const { seedDemo } = await import('./demo.js');
+    await seedDemo();
+    document.title = 'Coach Tri · Démo';
+    document.getElementById('demo-banner').hidden = false;
+    document.querySelector('[data-tab="reglages"]').remove();
+  } else {
+    try {
+      const athlete = await strava.handleRedirect();
+      if (athlete) { toast(`Strava connecté${athlete.firstname ? ` : ${athlete.firstname}` : ''}. Import en cours…`); }
+    } catch (e) { toast(e.message, true); }
 
-  // Connexion Strava partagée et données des autres appareils, avant le premier affichage
-  try { await strava.ensureShared(); } catch (e) { console.warn(e); }
-  try { await syncData(); } catch (e) { console.warn('Synchro des données :', e.message); }
+    // Connexion Strava partagée et données des autres appareils, avant le premier affichage
+    try { await strava.ensureShared(); } catch (e) { console.warn(e); }
+    try { await syncData(); } catch (e) { console.warn('Synchro des données :', e.message); }
+  }
 
   await loadState();
   await render();

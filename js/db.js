@@ -1,5 +1,8 @@
 // Stockage local (IndexedDB) : activités + paires clé/valeur (réglages, profil, objectifs, commentaires…).
 const DB_NAME = 'coach-tri';
+export const demoMode = new URLSearchParams(globalThis.location?.search).get('demo') === '1';
+const demoValues = new Map();
+const demoActivities = new Map();
 let dbp;
 
 function open() {
@@ -30,7 +33,11 @@ function tx(store, mode, fn) {
 /** Clés partagées entre appareils (voir sync.js) : chaque écriture est horodatée. */
 export const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics'];
 
-export const kv = {
+export const kv = demoMode ? {
+  get: async (key, fallback = null) => structuredClone(demoValues.get(key) ?? fallback),
+  set: async (key, value) => { demoValues.set(key, structuredClone(value)); },
+  del: async (key) => { demoValues.delete(key); },
+} : {
   get: (key, fallback = null) => tx('kv', 'readonly', (s) => s.get(key)).then((v) => v ?? fallback),
   set: (key, value, { at } = {}) => tx('kv', 'readwrite', (s) => {
     s.put(value, key);
@@ -42,8 +49,14 @@ export const kv = {
   del: (key) => tx('kv', 'readwrite', (s) => { s.delete(key); }),
 };
 
-export const activities = {
-  all: () => tx('activities', 'readonly', (s) => s.getAll()).then((list) => list.sort((a, b) => a.start.localeCompare(b.start))),
+function sortedActivities(list) { return list.sort((a, b) => a.start.localeCompare(b.start)); }
+
+export const activities = demoMode ? {
+  all: async () => sortedActivities(structuredClone([...demoActivities.values()])),
+  putMany: async (list) => { for (const a of list) demoActivities.set(a.id, structuredClone(a)); },
+  clear: async () => { demoActivities.clear(); },
+} : {
+  all: () => tx('activities', 'readonly', (s) => s.getAll()).then(sortedActivities),
   putMany: (list) => tx('activities', 'readwrite', (s) => { for (const a of list) s.put(a); }),
   clear: () => tx('activities', 'readwrite', (s) => { s.clear(); }),
 };

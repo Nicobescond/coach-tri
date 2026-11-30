@@ -1,6 +1,6 @@
 // Strava : connexion OAuth (le secret reste dans le Worker) et import des activités.
 // Les activités Garmin arrivent dans Strava via la synchro automatique Garmin Connect → Strava.
-import { kv, activities } from './db.js';
+import { kv, activities, demoMode } from './db.js';
 import { DEFAULT_WORKER_URL } from './config.js';
 
 const SCOPE = 'read,activity:read_all,profile:read_all';
@@ -8,6 +8,7 @@ const SCOPE = 'read,activity:read_all,profile:read_all';
 export function redirectUri() { return location.origin + location.pathname; }
 
 async function settings() {
+  if (demoMode) throw new Error('Connexion externe indisponible dans la démonstration.');
   const s = await kv.get('settings', {});
   const workerUrl = s.workerUrl || DEFAULT_WORKER_URL;
   if (!workerUrl || !s.appToken) throw new Error('Renseignez le code d’accès dans Réglages.');

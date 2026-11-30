@@ -110,8 +110,7 @@ La synchronisation Strava se fait à l'ouverture de l'application (si la derniè
 cd coach-tri
 python -m http.server 8000
 ```
-Ouvrez http://localhost:8000/. Pour voir l'application avec des données fictives : http://localhost:8000/tests/demo.html
-(attention : cela remplace les données de ce navigateur).
+Ouvrez http://localhost:8000/. La [démo interactive](http://localhost:8000/?demo=1) utilise des données fictives en mémoire et repart de l'exemple à chaque rechargement.
 
 Tests automatiques (Node.js) :
 ```

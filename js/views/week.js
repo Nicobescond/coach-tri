@@ -36,7 +36,7 @@ export async function render(el, s, app) {
       </div>
       ${it.activity ? `<div class="extra num">↳ ${esc(it.activity.name)} · ${esc(activityLine(it.activity, s.profile))}</div>` : ''}
       ${it.activity && s.comments[it.activity.id] ? `<div style="padding-left:17px">${coachHTML(s.comments[it.activity.id])}</div>` : ''}
-      ${it.activity && !s.comments[it.activity.id] ? `<div style="padding-left:17px"><button class="linkbtn small" data-coach="${it.activity.id}">Avis du coach</button></div>` : ''}`).join('');
+      ${it.activity && !s.comments[it.activity.id] && !s.demo ? `<div style="padding-left:17px"><button class="linkbtn small" data-coach="${it.activity.id}">Avis du coach</button></div>` : ''}`).join('');
     const extras = m.extras.map((a) => `<div class="mini"><span class="dot ${sportClass(a.sport)}"></span>
         <span class="t">${esc(a.name)} <span class="muted small">(hors plan)</span></span><span class="num">${fmtDuration(a.movingTime / 60)}</span><span></span></div>`).join('');
     return `<div class="day ${d.date === t ? 'today' : ''}">
@@ -68,7 +68,7 @@ export async function render(el, s, app) {
     <section class="card">${daysHTML}</section>
     ${isCurrent ? `<section class="card">
       <div class="card-head"><h2>Bilan du coach</h2>
-        <button class="btn small primary" id="review">${rev ? 'Refaire le bilan' : 'Faire le bilan'}</button></div>
+        ${s.demo ? '' : `<button class="btn small primary" id="review">${rev ? 'Refaire le bilan' : 'Faire le bilan'}</button>`}</div>
       ${rev ? reviewHTML(rev) : '<p class="muted">Le coach analyse vos 7 derniers jours et propose des ajustements pour les 7 prochains. Vous choisissez ceux à appliquer.</p>'}
     </section>` : ''}
     ${!isCurrent ? `<p style="text-align:center"><a href="#/semaine">Revenir à cette semaine</a></p>` : ''}`;
