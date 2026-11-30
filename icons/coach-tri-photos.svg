@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+  <defs>
+    <clipPath id="swim">
+      <path d="M150 150V8A142 142 0 0 1 272.976 221Z"/>
+    </clipPath>
+    <clipPath id="bike">
+      <path d="m150 150 122.976 71a142 142 0 0 1-245.952 0Z"/>
+    </clipPath>
+    <clipPath id="run">
+      <path d="m150 150-122.976 71A142 142 0 0 1 150 8Z"/>
+    </clipPath>
+  </defs>
+  <circle cx="150" cy="150" r="146" fill="#103e49"/>
+  <image href="../images/swim.webp" x="-23" y="-10" width="360" height="240" clip-path="url(#swim)"/>
+  <image href="../images/bike.webp" x="22" y="153" width="330" height="220" clip-path="url(#bike)"/>
+  <image href="../images/run.webp" x="-56" y="11" width="324" height="216" clip-path="url(#run)"/>
+  <path d="M150 8v142l122.976 71M150 150l-122.976 71" fill="none" stroke="#103e49" stroke-width="6"/>
+  <circle cx="150" cy="150" r="142" fill="none" stroke="#103e49" stroke-width="8"/>
+  <circle cx="150" cy="150" r="139" fill="none" stroke="#eefbf8" stroke-opacity=".75" stroke-width="2"/>
+</svg>

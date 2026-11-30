@@ -9,8 +9,8 @@
   "background_color": "#f4f6f7",
   "theme_color": "#0b5c66",
   "icons": [
-    { "src": "icons/coach-tri-round-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/coach-tri-round-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/coach-tri-round-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/coach-tri-photos-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/coach-tri-photos-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/coach-tri-photos-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

@@ -199,6 +199,14 @@ export function scheduleWeek(slots, avail) {
   // Une « sortie longue » trop courte n'en est pas une
   const minLong = { swim: 40, bike: 75, run: 50 };
   for (const o of out) if (!o.fixed && o.kind === 'long' && o.minutes < minLong[o.sport]) o.kind = 'endurance';
+  // Un sport qui devait avoir une séance d'intensité la garde, sur un jour qui l'accepte
+  // (ex. : club en endurance le jeudi → la course du vendredi devient la séance rapide)
+  for (const sport of ['swim', 'bike', 'run']) {
+    const wanted = slots.some((s) => s.sport === sport && (s.kind === 'quality' || s.kind === 'tempo'));
+    if (!wanted || out.some((o) => o.sport === sport && INTENSE.has(o.kind))) continue;
+    const c = out.find((o) => o.sport === sport && !o.fixed && !avail[o.day]?.easy && o.kind !== 'long' && o.kind !== 'technique');
+    if (c) c.kind = 'quality';
+  }
   return out;
 }
 
@@ -284,6 +292,8 @@ function describe(sport, kind, minutes, info, p) {
   const rt = RACE_TYPES[info.race?.type] || RACE_TYPES.other;
   const lthr = thresholdHR(p);
   const W = (lo, hi) => (p.ftp ? ` (${Math.round(p.ftp * lo)}–${Math.round(p.ftp * hi)} W)` : '');
+  // Vélo sans FTP : repère cardiaque (FC vélo un peu plus basse qu'en course)
+  const BZ2 = p.ftp ? W(0.56, 0.75) : (lthr ? ` (FC ${Math.round(lthr * 0.78)}–${Math.round(lthr * 0.87)})` : '');
   const P = (lo, hi) => (p.runThrPace ? ` (${fmtPace(p.runThrPace * lo)}–${fmtPace(p.runThrPace * hi)} /km)` : '');
   const C = (lo, hi) => (p.css ? ` (${fmtPace(p.css * lo)}–${fmtPace(p.css * hi)} /100 m)` : '');
   const H = (lo, hi) => (lthr ? `, FC ${Math.round(lthr * lo)}–${Math.round(lthr * hi)}` : '');
@@ -291,10 +301,10 @@ function describe(sport, kind, minutes, info, p) {
   const light = info.recovery ? ' Semaine allégée : rester facile entre les efforts.' : '';
 
   if (sport === 'bike') {
-    if (kind === 'easy') return `Tourner les jambes en zone 1–2${W(0.5, 0.65)}, cadence souple.`;
-    if (kind === 'endurance') return `Endurance zone 2${W(0.56, 0.75)}${H(0.81, 0.89)}. Cadence 85–95.`;
+    if (kind === 'easy') return `Tourner les jambes en zone 1–2${p.ftp ? W(0.5, 0.65) : lthr ? ` (FC < ${Math.round(lthr * 0.8)})` : ''}, cadence souple.`;
+    if (kind === 'endurance') return `Endurance zone 2${BZ2}. Cadence 85–95.`;
     if (kind === 'long') {
-      let t = `Sortie longue zone 2${W(0.56, 0.75)}.`;
+      let t = `Sortie longue zone 2${BZ2}.`;
       if (phase === 'Spécifique') t += ` Dont 2 × 30 min à allure course${W(...rt.bike)}.`;
       if (minutes >= 120) t += ' Boire et manger toutes les 20 min (60–90 g de glucides par heure).';
       return t + light;
@@ -322,10 +332,17 @@ function describe(sport, kind, minutes, info, p) {
       return `Échauffement 15 min, 20–30 min tempo${P(1.03, 1.08)}, retour au calme.` + light;
     }
     if (kind === 'quality') {
-      if (late) return `Échauffement 15 min, 4 × 3 min allure course${P(...rt.run)}, récup 2 min.`;
-      if (phase === 'Spécifique') return `Échauffement 20 min, 3 × 10 min allure course${P(...rt.run)}, récup 3 min.` + light;
-      if (phase === 'Développement') return `Échauffement 20 min, 5 × 1000 m au seuil${P(0.98, 1.02)}, récup 2 min.` + light;
-      return 'Footing 20 min puis 8 × 30 s en côte, récup en descente trottinée.' + light;
+      const short = minutes <= 45; // séance courte (ex. 40 min) : moins de répétitions
+      if (late) return `Échauffement 15 min, ${short ? 3 : 4} × 3 min allure course${P(...rt.run)}, récup 2 min.`;
+      if (phase === 'Spécifique') return (short
+        ? `Échauffement 15 min, 2 × 8 min allure course${P(...rt.run)}, récup 2 min, 5 min au calme.`
+        : `Échauffement 20 min, 3 × 10 min allure course${P(...rt.run)}, récup 3 min.`) + light;
+      if (phase === 'Développement') return (short
+        ? `Échauffement 15 min, 3 × 1000 m au seuil${P(0.98, 1.02)} (piste ou parcours plat), récup 2 min, 5 min au calme.`
+        : `Échauffement 20 min, 5 × 1000 m au seuil${P(0.98, 1.02)} (piste ou parcours plat), récup 2 min.`) + light;
+      return (short
+        ? 'Footing 15 min, 8 × 30 s rapides (ligne droite ou côte), récup 30 s trottinée, 5 min au calme.'
+        : 'Footing 20 min puis 8 × 30 s en côte, récup en descente trottinée.') + light;
     }
   }
   if (sport === 'swim') {

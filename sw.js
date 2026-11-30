@@ -1,11 +1,11 @@
 // Service worker : l'application s'ouvre hors connexion. Incrémentez VERSION à chaque mise en ligne.
-const VERSION = 'coach-tri-v8';
+const VERSION = 'coach-tri-v10';
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/app.css',
   'js/app.js', 'js/util.js', 'js/db.js', 'js/load.js', 'js/plan.js', 'js/strava.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/wellness.js',
   'js/views/common.js', 'js/views/today.js', 'js/views/week.js', 'js/views/goals.js', 'js/views/analyse.js', 'js/views/settings.js',
-  'icons/coach-tri-round.svg', 'icons/coach-tri-round-192.png', 'icons/coach-tri-round-512.png',
-  'icons/coach-tri-round-apple.png', 'icons/coach-tri-round-maskable.png',
+  'icons/coach-tri-photos-192.png', 'icons/coach-tri-photos-512.png',
+  'icons/coach-tri-photos-apple.png', 'icons/coach-tri-photos-maskable.png',
   'images/swim.webp', 'images/bike.webp', 'images/run.webp',
 ];
 
