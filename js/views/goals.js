@@ -1,11 +1,13 @@
 import { kv } from '../db.js';
-import { RACE_TYPES, planOverview } from '../plan.js';
-import { esc, fmtDate, fmtPace, parsePace, today, daysBetween, fmtHours } from '../util.js';
+import { RACE_TYPES, planOverview, defaultDays } from '../plan.js';
+import { esc, fmtDate, fmtPace, parsePace, today, daysBetween, fmtHours, fmtDuration, DAY_NAMES } from '../util.js';
 
 const PHASES = ['Foncier', 'Développement', 'Spécifique', 'Affûtage', 'Course', 'Récupération', 'Maintien'];
+const DURATIONS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
 
 export async function render(el, s, app) {
   const p = s.profile;
+  const availDays = Array.isArray(p.days) && p.days.length === 7 ? p.days : defaultDays();
   const goals = s.goals.slice().sort((a, b) => a.date.localeCompare(b.date));
   const overview = planOverview(s.planCtx, today());
   const maxH = Math.max(1, ...overview.map((w) => w.hours));
@@ -68,6 +70,32 @@ export async function render(el, s, app) {
       </form>
     </section>
 
+    <section class="card">
+      <h2>Mes disponibilités</h2>
+      <p class="small muted">Le plan ne place des séances que les jours cochés, dans la durée indiquée et pour les sports possibles ce jour-là.</p>
+      <form id="avail">
+        ${availDays.map((d, i) => `<div class="avail-day ${d.on ? '' : 'off'}" data-i="${i}">
+          <div class="avail-head">
+            <label class="check"><input type="checkbox" name="on${i}" ${d.on ? 'checked' : ''}> <b>${DAY_NAMES[i]}</b></label>
+            <select name="max${i}" aria-label="Durée maximale le ${DAY_NAMES[i]}">
+              ${DURATIONS.map((m) => `<option value="${m}" ${Number(d.max) === m ? 'selected' : ''}>${m < 60 ? `${m} min` : fmtDuration(m)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="chips">
+            ${[['swim', 'Natation'], ['bike', 'Vélo'], ['run', 'Course']].map(([k, l]) => `<label class="chip"><input type="checkbox" name="${k}${i}" ${d[k] !== false ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+            <label class="chip"><input type="checkbox" name="easy${i}" ${d.easy ? 'checked' : ''}><span>Facile seulement</span></label>
+            <select name="fixed${i}" class="chip-select" aria-label="Créneau fixe le ${DAY_NAMES[i]}">
+              <option value="">Pas de créneau fixe</option>
+              ${[['swim', 'Créneau fixe : natation'], ['bike', 'Créneau fixe : vélo'], ['run', 'Créneau fixe : course']].map(([k, l]) => `<option value="${k}" ${d.fixed === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+        </div>`).join('')}
+        <p class="hint">« Facile seulement » : pas de fractionné ce jour-là. « Créneau fixe » : séance habituelle (club, cours) toujours au planning, à la durée indiquée.
+          Plusieurs sports le même jour = matin et soir, par exemple.</p>
+        <div class="row spread"><span class="small muted" id="availTotal"></span><button class="btn primary" type="submit">Enregistrer mes disponibilités</button></div>
+      </form>
+    </section>
+
     <dialog id="dlg"><form method="dialog" id="goalForm">
       <h2 id="dlgTitle">Course</h2>
       <div class="field"><label for="g-name">Nom</label><input id="g-name" name="name" required placeholder="ex. Ironman Nice"></div>
@@ -84,6 +112,33 @@ export async function render(el, s, app) {
         <div class="row"><button class="btn" value="cancel" formnovalidate>Annuler</button><button class="btn primary" value="ok">Enregistrer</button></div>
       </div>
     </form></dialog>`;
+
+  // --- Disponibilités
+  const availForm = el.querySelector('#avail');
+  const readAvail = () => {
+    const f = new FormData(availForm);
+    return Array.from({ length: 7 }, (_, i) => ({
+      on: f.has(`on${i}`), max: Number(f.get(`max${i}`)) || 60,
+      swim: f.has(`swim${i}`), bike: f.has(`bike${i}`), run: f.has(`run${i}`),
+      easy: f.has(`easy${i}`), fixed: f.get(`fixed${i}`) || '',
+    }));
+  };
+  const showTotal = () => {
+    const days = readAvail();
+    for (const row of availForm.querySelectorAll('.avail-day')) row.classList.toggle('off', !days[row.dataset.i].on);
+    const total = days.filter((d) => d.on).reduce((t, d) => t + d.max, 0);
+    const want = Number(p.hoursPerWeek) || 8;
+    el.querySelector('#availTotal').textContent = `Total disponible : ${fmtDuration(total)}`
+      + (total < want * 60 ? ` (moins que vos ${want} h visées)` : '');
+  };
+  availForm.addEventListener('change', showTotal);
+  showTotal();
+  availForm.onsubmit = async (e) => {
+    e.preventDefault();
+    await kv.set('profile', { ...p, days: readAvail() });
+    app.toast('Disponibilités enregistrées. Le plan est recalculé.');
+    await app.refresh();
+  };
 
   // --- Profil
   el.querySelector('#profile').onsubmit = async (e) => {

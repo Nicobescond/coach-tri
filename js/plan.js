@@ -113,6 +113,95 @@ export function capFromCtl(ctl) { return Math.max(4, (7 * (ctl + 6)) / 55); }
  * ctx = { profile, goals, caps: { [lundi]: heures }, overrides: { [date]: [séances] } }
  * Retourne { monday, info, hours, days: [{ date, sessions }] }.
  */
+const PRIO = { long: 0, quality: 1, tempo: 2, brick: 3, technique: 4, endurance: 5, easy: 6 };
+const INTENSE = new Set(['quality', 'tempo', 'brick']);
+
+/** Disponibilités par défaut (lundi = 0) : tous les jours, 1 h 30 en semaine, 3 h le week-end. */
+export function defaultDays() {
+  return Array.from({ length: 7 }, (_, i) => ({ on: i !== 0, max: i >= 5 ? 180 : 90, swim: true, bike: true, run: true, easy: false }));
+}
+
+/**
+ * Place les séances de la semaine selon les disponibilités.
+ * slots : [{ day (jour préféré), sport, kind, minutes }] ; avail : 7 × { on, max (min), swim, bike, run, easy }.
+ * Règles : séances clés d'abord ; un sport par jour au plus ; pas d'intensité les jours « facile seulement » ;
+ * l'enchaînement suit la sortie vélo longue ; le temps non placé est reporté sur les autres séances du même sport.
+ */
+export function scheduleWeek(slots, avail) {
+  const cap = avail.map((a) => (a?.on ? Number(a.max) || 600 : 0));
+  const used = Array(7).fill(0);
+  const out = [];
+  const leftover = [];
+
+  // Créneaux fixes (club, cours…) : placés d'abord, à leur durée, et décomptés du volume de leur sport
+  for (let d = 0; d < 7; d++) {
+    const a = avail[d];
+    if (!a?.on || !['swim', 'bike', 'run'].includes(a.fixed)) continue;
+    out.push({ day: d, sport: a.fixed, kind: 'endurance', minutes: cap[d], fixed: true });
+    used[d] = cap[d];
+  }
+  for (const sport of ['swim', 'bike', 'run']) {
+    const fixedMin = out.filter((o) => o.sport === sport).reduce((t, o) => t + o.minutes, 0);
+    const budget = slots.filter((s) => s.sport === sport).reduce((t, s) => t + s.minutes, 0);
+    if (!fixedMin || !budget) continue;
+    const k = Math.max(0, budget - fixedMin) / budget;
+    slots = slots.map((s) => (s.sport === sport ? { ...s, minutes: s.minutes * k } : s));
+  }
+  const ok = (d, s) => avail[d]?.on && avail[d][s.sport] !== false && !(avail[d].easy && INTENSE.has(s.kind))
+    && !out.some((o) => o.day === d && o.sport === s.sport) && cap[d] - used[d] >= 20;
+  const order = slots.slice().sort((a, b) => (PRIO[a.kind] - PRIO[b.kind]) || (b.minutes - a.minutes));
+
+  /** Place une séance sur le meilleur jour possible ; retourne le reste non placé (minutes). */
+  const place = (s0) => {
+    let s = s0;
+    let cands = [0, 1, 2, 3, 4, 5, 6].filter((d) => ok(d, s));
+    if (s.kind === 'brick') {
+      const bikeDay = out.find((o) => o.sport === 'bike' && o.kind === 'long')?.day;
+      const same = cands.filter((d) => d === bikeDay);
+      if (same.length) cands = same;
+      else { s = { ...s, kind: 'easy' }; cands = [0, 1, 2, 3, 4, 5, 6].filter((d) => ok(d, s)); }
+    }
+    if (!cands.length) return s.minutes;
+    const key = KEY_KINDS.has(s.kind);
+    const score = (d) => Math.abs(d - s.day)
+      + (key && s.kind !== 'brick' && out.some((o) => o.day === d && KEY_KINDS.has(o.kind)) ? 6 : 0)
+      + (key && out.some((o) => KEY_KINDS.has(o.kind) && Math.abs(o.day - d) === 1) ? 1 : 0)
+      + out.filter((o) => o.day === d).length * 0.5
+      - (s.kind === 'long' ? (cap[d] - used[d]) / 60 : 0);
+    const d = cands.sort((a, b) => score(a) - score(b))[0];
+    const minutes = Math.min(s.minutes, cap[d] - used[d]);
+    used[d] += minutes;
+    out.push({ ...s, day: d, minutes });
+    return s.minutes - minutes;
+  };
+
+  for (const s of order) {
+    if (s.minutes < 20) { leftover.push(s); continue; } // trop court : regroupé plus bas
+    const rest = place(s);
+    if (rest > 0) leftover.push({ ...s, minutes: rest });
+  }
+
+  // Temps non placé : ajouté aux séances du même sport, sinon regroupé en une séance (si ≥ 20 min)
+  for (const sport of ['swim', 'bike', 'run']) {
+    const mine = leftover.filter((s) => s.sport === sport);
+    if (!mine.length) continue;
+    let rest = mine.reduce((t, s) => t + s.minutes, 0);
+    for (const o of out.filter((x) => x.sport === sport && !x.fixed).sort((a, b) => PRIO[b.kind] - PRIO[a.kind])) {
+      const add = Math.min(rest, cap[o.day] - used[o.day]);
+      if (add > 0) { o.minutes += add; used[o.day] += add; rest -= add; }
+      if (rest <= 0) break;
+    }
+    if (rest >= 20) {
+      const best = mine.slice().sort((a, b) => PRIO[a.kind] - PRIO[b.kind])[0];
+      place({ ...best, minutes: rest });
+    }
+  }
+  // Une « sortie longue » trop courte n'en est pas une
+  const minLong = { swim: 40, bike: 75, run: 50 };
+  for (const o of out) if (!o.fixed && o.kind === 'long' && o.minutes < minLong[o.sport]) o.kind = 'endurance';
+  return out;
+}
+
 export function weekPlan(monday, ctx) {
   const { profile = {}, goals = [], caps = {}, overrides = {} } = ctx;
   const info = phaseInfo(monday, goals);
@@ -121,14 +210,28 @@ export function weekPlan(monday, ctx) {
   const split = SPLIT[fam];
   const days = Array.from({ length: 7 }, (_, i) => ({ date: addDays(monday, i), sessions: [] }));
 
+  const slots = [];
   for (const [day, sport, kind0, share] of TEMPLATES[fam]) {
     let kind = kind0;
     if (info.phase === 'Récupération') kind = kind === 'technique' ? 'technique' : 'easy';
     if (info.phase === 'Foncier' && kind === 'brick') kind = 'easy';
     if (info.phase === 'Maintien' && (kind === 'brick')) kind = 'easy';
     const minutes = hours * 60 * split[sport] * share;
-    if (minutes < 20) continue;
-    days[day].sessions.push(makeSession(days[day].date, sport, kind, round5(minutes), info, profile));
+    if (minutes <= 0) continue;
+    slots.push({ day, sport, kind, minutes });
+  }
+  // Avec des disponibilités saisies, les séances sont placées selon vos jours ; sinon, semaine type.
+  const placed = Array.isArray(profile.days) && profile.days.length === 7
+    ? scheduleWeek(slots, profile.days)
+    : slots.filter((s) => s.minutes >= 20);
+  for (const s of placed.sort((a, b) => a.day - b.day)) {
+    if (s.minutes < 20) continue;
+    const sess = makeSession(days[s.day].date, s.sport, s.kind, round5(s.minutes), info, profile);
+    if (s.fixed) {
+      sess.title = `${titleFor(s.sport, 'endurance').split(' — ')[0]} — créneau fixe`;
+      sess.detail = `Votre créneau habituel (club, cours…), compté dans le volume de la semaine. ${sess.detail}`;
+    }
+    days[s.day].sessions.push(sess);
   }
 
   // Courses dans la semaine (cible ou course B/C) : jour J = course, veille = rappel, lendemain(s) = repos

@@ -81,6 +81,27 @@ ok(ad3.sessions === day.sessions, 'pas d’adaptation loin dans le futur');
 const ov = planOverview(ctx, '2026-11-29');
 ok(ov.length > 25 && ov.at(-1).phase === 'Course', `vue d’ensemble jusqu’à l’IM (${ov.length} semaines)`);
 
+// --- Disponibilités
+{
+  const off = { on: false };
+  const days = [off, off, off,
+    { on: true, max: 75, swim: false, bike: false, run: true, easy: true, fixed: 'run' },
+    { on: true, max: 120, swim: false, bike: true, run: true },
+    { on: true, max: 150, swim: false, bike: true, run: false },
+    { on: true, max: 60, swim: true, bike: false, run: false }];
+  const g = [{ id: 'a', name: 'Lacanau', date: '2027-04-24', type: 'tri-l', priority: 'A' }];
+  for (const m of ['2026-11-30', '2027-02-15', '2027-03-22']) {
+    const wk = weekPlan(m, { profile: { hoursPerWeek: 6, days }, goals: g, caps: {}, overrides: {} });
+    const all = wk.days.flatMap((d, i) => d.sessions.map((x) => ({ ...x, i })));
+    ok(all.every((x) => days[x.i].on), `${m} : rien les jours indisponibles`);
+    ok(all.every((x) => days[x.i][x.sport] !== false), `${m} : sports respectés`);
+    ok(all.filter((x) => x.i === 3).every((x) => x.kind !== 'quality' && x.kind !== 'tempo'), `${m} : pas d'intensité le jeudi`);
+    ok(all.some((x) => x.i === 3 && x.sport === 'run' && x.minutes === 75), `${m} : créneau fixe club course 75 min`);
+    ok(all.some((x) => x.sport === 'swim' && x.i === 6), `${m} : natation le dimanche`);
+    ok(wk.days.every((d, i) => d.sessions.reduce((t, x) => t + x.minutes, 0) <= (days[i].max || 0) + 5), `${m} : durées max respectées`);
+  }
+}
+
 // --- Récupération Garmin
 const W = {};
 for (let i = 1; i <= 7; i++) W[addDays('2026-11-30', -i)] = { hrv: 65, rhr: 48, sleepH: 7.5 };
