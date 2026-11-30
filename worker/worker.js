@@ -14,7 +14,7 @@
 
 const STRAVA = 'https://www.strava.com';
 const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
-const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness'];
+const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics'];
 const DICT_KEYS = new Set(['comments', 'reviews', 'wellness']); // fusion entrée par entrée
 
 function cors(env, req) {
@@ -197,12 +197,14 @@ export default {
         return json({ ok: true }, 200, h);
       }
       if (p === '/wellness' && req.method === 'POST') {
-        const { days } = await req.json();
+        const { days, metrics } = await req.json();
         const clean = {};
         for (const [d, rec] of Object.entries(days || {})) {
           if (/^\d{4}-\d{2}-\d{2}$/.test(d) && rec && typeof rec === 'object') clean[d] = rec;
         }
-        await syncData(env, { items: { wellness: { value: clean, at: Date.now() } } });
+        const items = { wellness: { value: clean, at: Date.now() } };
+        if (metrics && typeof metrics === 'object' && Object.keys(metrics).length) items.garminMetrics = { value: metrics, at: Date.now() };
+        await syncData(env, { items });
         await env.DATA.put('garmin_last', JSON.stringify({ at: new Date().toISOString(), days: Object.keys(clean).length }));
         return json({ ok: true, days: Object.keys(clean).length }, 200, h);
       }

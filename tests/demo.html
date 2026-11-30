@@ -48,6 +48,7 @@
   }
   wellness[today()] = { ...wellness[today()], hrv: 49, sleepH: 5.4, sleepScore: 52, readiness: 30 };
   await kv.set('wellness', wellness);
+  await kv.set('garminMetrics', { lthr: 158, thrPace: 262, lthrDate: '2026-11-28', ftp: 238, ftpStale: false, ftpDate: '2026-11-20', weight: 74, predictions: { '5k': 1290, '10k': 2700, '21k': 6000, '42k': 12900 }, predictionsDate: '2026-11-30' });
   await kv.set('settings', { workerUrl: 'https://exemple.workers.dev', appToken: 'demo', stravaClientId: '0' });
   await kv.set('lastSync', new Date().toISOString());
   location.replace('../index.html' + (location.hash || '#/aujourdhui'));

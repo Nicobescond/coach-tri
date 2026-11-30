@@ -116,6 +116,41 @@ def day_record(api: Garmin, d: str) -> dict:
     return rec
 
 
+def metrics(api: Garmin) -> dict:
+    """Repères estimés par Garmin : seuil lactique (FC, allure), FTP vélo, prédictions de course, poids."""
+    out: dict = {}
+    lt = safe(lambda: api.get_lactate_threshold(latest=True)) or {}
+    sh = lt.get("speed_and_heart_rate") or {}
+    if is_num(sh.get("heartRate")):
+        out["lthr"] = sh["heartRate"]
+    if is_num(sh.get("speed")) and sh["speed"] > 0:
+        out["thrPace"] = round(1000 / (sh["speed"] * 10))  # Garmin donne la vitesse en m/s ÷ 10
+    if sh.get("calendarDate"):
+        out["lthrDate"] = str(sh["calendarDate"])[:10]
+    pw = lt.get("power") or {}
+    if is_num(pw.get("weight")):
+        out["weight"] = pw["weight"]
+
+    ftp = safe(api.get_cycling_ftp)
+    if isinstance(ftp, list):
+        ftp = ftp[0] if ftp else None
+    if isinstance(ftp, dict) and is_num(ftp.get("functionalThresholdPower")):
+        out["ftp"] = ftp["functionalThresholdPower"]
+        out["ftpStale"] = bool(ftp.get("isStale"))
+        out["ftpDate"] = str(ftp.get("calendarDate") or "")[:10]
+
+    rp = safe(api.get_race_predictions)
+    if isinstance(rp, list):
+        rp = rp[-1] if rp else None
+    if isinstance(rp, dict):
+        pred = {k: rp[src] for k, src in [("5k", "time5K"), ("10k", "time10K"), ("21k", "timeHalfMarathon"), ("42k", "timeMarathon")]
+                if is_num(rp.get(src))}
+        if pred:
+            out["predictions"] = pred
+            out["predictionsDate"] = str(rp.get("calendarDate") or "")[:10]
+    return out
+
+
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else "fetch"
     token = os.getenv("APP_TOKEN")
@@ -153,10 +188,12 @@ def main() -> None:
             out[d] = rec
         time.sleep(0.3)
 
+    found = metrics(api)
     call("/garmin/tokens", token, {"tokens": api.client.dumps()})
-    call("/wellness", token, {"days": out})
+    call("/wellness", token, {"days": out, "metrics": found})
     fields = sorted({k for r in out.values() for k in r})
     print(f"{len(out)} jour(s) envoyés à Coach Tri. Données trouvées : {', '.join(fields) or 'aucune'}.")
+    print(f"Repères Garmin : {', '.join(sorted(found)) or 'aucun'}.")
 
     if mode == "login" and out:
         last = out[max(out)]

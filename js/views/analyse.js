@@ -1,4 +1,5 @@
 import { fitnessSeries } from '../load.js';
+import { fmtRaceTime } from '../metrics.js';
 import { addDays, mondayOf, today, fmtDuration, fmtPace, SPORTS, esc, fmtDate } from '../util.js';
 
 let charts = [];
@@ -56,7 +57,12 @@ export async function render(el, s) {
       ${ref('Plus longue course à pied', longRun, longRun ? `${(longRun.distance / 1000).toFixed(1)} km` : '–')}
       ${ref('Plus longue sortie vélo', longRide, longRide ? fmtDuration(longRide.movingTime / 60) : '–')}
       ${ref('Meilleure puissance normalisée (≥ 1 h)', bestNP, bestNP ? `${bestNP.weightedWatts} W` : '–')}
-    </section>`;
+    </section>
+    ${s.garminMetrics?.predictions ? `<section class="card">
+      <h2>Prédictions de course Garmin</h2>
+      ${[['5k', '5 km'], ['10k', '10 km'], ['21k', 'Semi-marathon'], ['42k', 'Marathon']].filter(([k]) => s.garminMetrics.predictions[k]).map(([k, l]) => `<div class="mini"><span class="t">${l}</span><span class="num"><b>${fmtRaceTime(s.garminMetrics.predictions[k])}</b></span><span></span></div>`).join('')}
+      <p class="hint">Estimées par Garmin d'après vos séances récentes${s.garminMetrics.predictionsDate ? ` (${esc(fmtDate(s.garminMetrics.predictionsDate, { day: 'numeric', month: 'long' }))})` : ''}. Elles progressent avec votre forme.</p>
+    </section>` : ''}`;
 
   if (!window.Chart) {
     el.querySelector('#fit').parentElement.innerHTML = '<p class="muted">Graphiques indisponibles hors connexion.</p>';

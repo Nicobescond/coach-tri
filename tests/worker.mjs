@@ -89,6 +89,8 @@ await worker.fetch(req('/wellness', { method: 'POST', body: { days: { '2026-11-3
 const sw = await sync({});
 ok(sw.items.wellness.value['2026-11-29'].hrv === 60 && sw.items.wellness.value['2026-11-30'].hrv === 62, 'récupération : jours fusionnés et transmis aux appareils');
 ok((await (await worker.fetch(req('/garmin/status'), kvEnv)).json()).connected, 'Garmin : statut connecté');
+await worker.fetch(req('/wellness', { method: 'POST', body: { days: {}, metrics: { lthr: 150, thrPace: 300 } } }), kvEnv);
+ok((await sync({})).items.garminMetrics.value.lthr === 150, 'repères Garmin transmis aux appareils');
 r = await worker.fetch(req('/garmin/tokens'), env);
 ok(r.status === 501, 'Garmin sans KV → 501');
 

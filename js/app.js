@@ -17,10 +17,10 @@ const el = document.getElementById('view');
 let state, lastTodayRender;
 
 export async function loadState() {
-  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync, wellness] = await Promise.all([
+  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync, wellness, garminMetrics] = await Promise.all([
     kv.get('settings', {}), kv.get('profile', { hoursPerWeek: 8 }), kv.get('goals', []), kv.get('comments', {}),
     kv.get('reviews', {}), kv.get('overrides', {}), kv.get('lastSync'), activities.all(), strava.isConnected(), kv.get('strava'),
-    kv.get('dataSync', {}), kv.get('wellness', {}),
+    kv.get('dataSync', {}), kv.get('wellness', {}), kv.get('garminMetrics'),
   ]);
   const fitness = currentFitness(acts, profile);
   const actsByDate = new Map();
@@ -36,7 +36,7 @@ export async function loadState() {
     caps[addDays(m0, 7)] = capFromCtl(fitness.ctl + 3) * (compliance != null && compliance < 0.6 ? 0.85 : 1);
   }
   state = {
-    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness,
+    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics,
     athlete: stravaInfo?.athlete, sharedStrava: !!stravaInfo?.shared, planCtx: { profile, goals, caps, overrides },
   };
   return state;

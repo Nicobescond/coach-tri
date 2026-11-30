@@ -2,7 +2,9 @@ import { weekPlan, matchDay, adaptDay, phaseHelp } from '../plan.js';
 import { tsbLabel } from '../load.js';
 import { commentActivity } from '../coach.js';
 import { addDays, mondayOf, today, fmtDate, esc, daysBetween, fmtHours } from '../util.js';
-import { sessionHTML, activityHTML, busy } from './common.js';
+import { sessionHTML, activityHTML, busy, suggestionsHTML, bindSuggestions } from './common.js';
+import { metricSuggestions, resolveSuggestion } from '../metrics.js';
+import { kv } from '../db.js';
 import { recoverySummary, fmtH } from '../wellness.js';
 
 /** Cadre « Récupération » (données Garmin de la nuit). */
@@ -87,6 +89,8 @@ export async function render(el, s, app) {
     </div>
     <p class="muted small">${esc(phaseHelp(info.phase))}</p>
 
+    ${suggestionsHTML(metricSuggestions(s.profile, s.garminMetrics))}
+
     ${todayAdapted.notes.length ? `<div class="notes">${todayAdapted.notes.map((n) => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
 
     <section class="card">
@@ -123,6 +127,7 @@ export async function render(el, s, app) {
     </div>`;
 
   el.querySelector('#sync').onclick = () => app.sync();
+  bindSuggestions(el, s, app, kv, resolveSuggestion);
   for (const b of el.querySelectorAll('[data-coach]')) {
     b.onclick = () => busy(b, 'Le coach réfléchit…', async () => {
       const a = s.acts.find((x) => String(x.id) === b.dataset.coach);

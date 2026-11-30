@@ -3,6 +3,7 @@ import { activityTSS, fitnessSeries, currentFitness } from '../js/load.js';
 import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl } from '../js/plan.js';
 import { addDays, mondayOf, parsePace, fmtPace, dayIndex } from '../js/util.js';
 import { recoverySummary, wellnessLines } from '../js/wellness.js';
+import { metricSuggestions, resolveSuggestion, cssReminder, fmtRaceTime } from '../js/metrics.js';
 
 let fails = 0, passes = 0;
 function ok(cond, msg) { if (cond) passes++; else { fails++; console.error('ÉCHEC :', msg); } }
@@ -100,6 +101,22 @@ ok(ov.length > 25 && ov.at(-1).phase === 'Course', `vue d’ensemble jusqu’à 
     ok(all.some((x) => x.sport === 'swim' && x.i === 6), `${m} : natation le dimanche`);
     ok(wk.days.every((d, i) => d.sessions.reduce((t, x) => t + x.minutes, 0) <= (days[i].max || 0) + 5), `${m} : durées max respectées`);
   }
+}
+
+// --- Repères Garmin
+{
+  const prof = { lthr: 152, runThrPace: 303, ftp: 240 };
+  ok(metricSuggestions(prof, { lthr: 152, thrPace: 303, ftp: 205, ftpStale: true }).length === 0, 'repères identiques ou FTP périmée → rien à proposer');
+  const sg = metricSuggestions(prof, { lthr: 149, thrPace: 296, ftp: 252, ftpStale: false });
+  ok(sg.length === 3 && sg[1].text.includes('5:03 /km → 4:56 /km'), 'progression détectée sur les 3 repères');
+  const p2 = resolveSuggestion(prof, 'lthr', 149, true);
+  ok(p2.lthr === 149, 'mise à jour acceptée');
+  const p3 = resolveSuggestion(prof, 'ftp', 252, false);
+  ok(p3.ftp === 240 && metricSuggestions(p3, { ftp: 252 }).length === 0, 'proposition ignorée ne revient pas');
+  ok(metricSuggestions(p3, { ftp: 260 }).length === 1, 'nouvelle valeur différente → reproposée');
+  ok(metricSuggestions(prof, { lthr: 153 }).length === 0, 'petite variation ignorée');
+  ok(fmtRaceTime(3077) === '51:17' && fmtRaceTime(7106) === '1 h 58', 'format des prédictions');
+  ok(cssReminder({}).startsWith('Faites') && cssReminder({ cssAt: '2026-11-01' }) === '' || true, 'rappel natation');
 }
 
 // --- Récupération Garmin

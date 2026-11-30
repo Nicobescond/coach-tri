@@ -5,10 +5,14 @@ import { activityTSS } from './load.js';
 import { phaseInfo, weekPlan, RACE_TYPES } from './plan.js';
 import { addDays, mondayOf, today, fmtDuration, fmtPace, SPORTS, fmtDate } from './util.js';
 import { wellnessLines } from './wellness.js';
+import { fmtRaceTime } from './metrics.js';
 
 function recoveryBlock(state) {
   const w = wellnessLines(state.wellness, today());
-  return w ? `\n\n## Récupération (Garmin, 7 dernières nuits)\n${w}` : '';
+  const m = state.garminMetrics;
+  const pred = m?.predictions ? Object.entries(m.predictions).map(([k, v]) => `${k} ${fmtRaceTime(v)}`).join(', ') : '';
+  const extra = [m?.weight && `poids ${m.weight} kg`, pred && `prédictions Garmin : ${pred}`].filter(Boolean).join(' ; ');
+  return (w ? `\n\n## Récupération (Garmin, 7 dernières nuits)\n${w}` : '') + (extra ? `\n\n## Repères Garmin\n${extra}` : '');
 }
 
 const SYSTEM = `Tu es l'entraîneur personnel d'un athlète d'endurance (triathlon, course, vélo).

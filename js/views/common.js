@@ -52,6 +52,33 @@ export function coachHTML(c) {
   </div>`;
 }
 
+/** Cadre « Nouveaux repères Garmin » : une ligne par proposition, avec Mettre à jour / Ignorer. */
+export function suggestionsHTML(list) {
+  if (!list.length) return '';
+  return `<section class="card suggest">
+    <div class="card-head"><h2>Nouveaux repères Garmin</h2><span class="small muted">à valider</span></div>
+    <p class="small muted">Garmin a réévalué votre niveau. Mettez à jour pour que les consignes suivent vos progrès.</p>
+    ${list.map((x) => `<div class="mini" style="align-items:center">
+      <span class="t"><b>${esc(x.text)}</b>${x.date ? `<br><span class="small muted">estimé le ${esc(new Date(x.date + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))}</span>` : ''}</span>
+      <button class="btn small primary" data-accept="${x.key}" data-value="${x.proposed}">Mettre à jour</button>
+      <button class="btn small" data-ignore="${x.key}" data-value="${x.proposed}">Ignorer</button>
+    </div>`).join('')}
+  </section>`;
+}
+
+/** Branche les boutons du cadre ci-dessus. */
+export function bindSuggestions(el, s, app, kv, resolveSuggestion) {
+  for (const b of el.querySelectorAll('[data-accept],[data-ignore]')) {
+    b.onclick = async () => {
+      const accept = !!b.dataset.accept;
+      const key = b.dataset.accept || b.dataset.ignore;
+      await kv.set('profile', resolveSuggestion(s.profile, key, Number(b.dataset.value), accept));
+      app.toast(accept ? 'Repère mis à jour. Le plan est recalculé.' : 'Proposition ignorée.');
+      await app.refresh();
+    };
+  }
+}
+
 /** Bouton occupé pendant une action asynchrone. */
 export async function busy(btn, label, fn) {
   const old = btn.textContent;

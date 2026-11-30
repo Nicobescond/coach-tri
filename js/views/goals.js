@@ -1,4 +1,6 @@
 import { kv } from '../db.js';
+import { metricSuggestions, resolveSuggestion, cssReminder } from '../metrics.js';
+import { suggestionsHTML, bindSuggestions } from './common.js';
 import { RACE_TYPES, planOverview, defaultDays } from '../plan.js';
 import { esc, fmtDate, fmtPace, parsePace, today, daysBetween, fmtHours, fmtDuration, DAY_NAMES } from '../util.js';
 
@@ -40,8 +42,11 @@ export async function render(el, s, app) {
       <p class="hint">Chaque barre est une semaine ; sa hauteur est le volume prévu. Les creux réguliers sont les semaines allégées.</p>
     </section>` : ''}
 
+    ${suggestionsHTML(metricSuggestions(p, s.garminMetrics))}
+
     <section class="card">
       <h2>Mes repères</h2>
+      ${cssReminder(p) ? `<p class="notes small" style="margin:0 0 12px">${esc(cssReminder(p))}</p>` : ''}
       <form id="profile">
         <div class="grid2">
           <div class="field"><label for="hours">Heures disponibles / semaine</label>
@@ -58,7 +63,10 @@ export async function render(el, s, app) {
             <div class="hint">≈ allure tenue 1 h à fond (10 km–semi).</div></div>
           <div class="field"><label for="css">CSS natation (min/100 m)</label>
             <input id="css" name="css" inputmode="numeric" value="${p.css ? fmtPace(p.css) : ''}" placeholder="ex. 1:45">
-            <div class="hint">Vitesse critique : (temps 400 m − temps 200 m) / 2.</div></div>
+            <div class="hint">Ou saisissez un test ci-contre : la CSS est calculée.</div></div>
+          <div class="field"><label for="t400">Test natation : 400 m / 200 m</label>
+            <div class="row" style="flex-wrap:nowrap"><input id="t400" name="t400" inputmode="numeric" placeholder="400 m ex. 7:40"><input name="t200" inputmode="numeric" placeholder="200 m ex. 3:30" aria-label="Temps 200 m"></div>
+            <div class="hint">400 m à fond, récupération, puis 200 m à fond.</div></div>
           <div class="field"><label for="hrMax">FC max</label>
             <input id="hrMax" name="hrMax" type="number" min="120" max="230" value="${p.hrMax ?? ''}" placeholder="ex. 185"></div>
           <div class="field"><label for="lthr">FC au seuil (facultatif)</label>
@@ -113,6 +121,8 @@ export async function render(el, s, app) {
       </div>
     </form></dialog>`;
 
+  bindSuggestions(el, s, app, kv, resolveSuggestion);
+
   // --- Disponibilités
   const availForm = el.querySelector('#avail');
   const readAvail = () => {
@@ -145,9 +155,12 @@ export async function render(el, s, app) {
     e.preventDefault();
     const f = new FormData(e.target);
     const num = (k) => (f.get(k) ? Number(f.get(k)) : null);
+    const t400 = parsePace(f.get('t400')), t200 = parsePace(f.get('t200'));
+    let css = parsePace(f.get('css'));
+    if (t400 && t200 && t400 > t200) css = Math.round((t400 - t200) / 2);
     const next = {
       ...p, hoursPerWeek: num('hoursPerWeek') || 8, mainSport: f.get('mainSport'), ftp: num('ftp'),
-      runThrPace: parsePace(f.get('runThrPace')), css: parsePace(f.get('css')), hrMax: num('hrMax'), lthr: num('lthr'),
+      runThrPace: parsePace(f.get('runThrPace')), css, cssAt: css && css !== p.css ? today() : p.cssAt, hrMax: num('hrMax'), lthr: num('lthr'),
       notes: String(f.get('notes') || '').trim(),
     };
     await kv.set('profile', next);
