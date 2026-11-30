@@ -1,5 +1,5 @@
 // Service worker : l'application s'ouvre hors connexion. Incrémentez VERSION à chaque mise en ligne.
-const VERSION = 'coach-tri-v6';
+const VERSION = 'coach-tri-v7';
 const SHELL = [
   './', 'index.html', 'manifest.json', 'css/app.css',
   'js/app.js', 'js/util.js', 'js/db.js', 'js/load.js', 'js/plan.js', 'js/strava.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/wellness.js',
@@ -10,7 +10,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  const requests = SHELL.map((path) => new Request(new URL(path, self.registration.scope), { cache: 'reload' }));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(requests)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -26,7 +27,7 @@ self.addEventListener('fetch', (e) => {
   const isChart = url.hostname === 'cdnjs.cloudflare.com';
   if (!sameOrigin && !isChart) return; // Worker, Strava : jamais mis en cache
   e.respondWith(
-    fetch(e.request).then((res) => {
+    (sameOrigin ? fetch(e.request, { cache: 'no-cache' }) : fetch(e.request)).then((res) => {
       if (res.ok || res.type === 'opaque') {
         const copy = res.clone();
         caches.open(VERSION).then((c) => c.put(e.request, copy));

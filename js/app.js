@@ -14,7 +14,7 @@ import * as settingsView from './views/settings.js';
 
 const VIEWS = { aujourdhui: todayView, semaine: weekView, objectifs: goalsView, analyse: analyseView, reglages: settingsView };
 const el = document.getElementById('view');
-let state;
+let state, lastTodayRender;
 
 export async function loadState() {
   const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync, wellness] = await Promise.all([
@@ -59,9 +59,11 @@ function currentRoute() {
 
 export async function render() {
   const route = currentRoute();
+  const renderDate = today();
   for (const a of document.querySelectorAll('.tabbar a')) a.classList.toggle('active', a.dataset.tab === route);
   try {
     await VIEWS[route].render(el, state, app);
+    if (route === 'aujourdhui') lastTodayRender = renderDate;
   } catch (e) {
     console.error(e);
     el.innerHTML = `<div class="card"><h2>Oups</h2><p>${String(e.message || e)}</p></div>`;
@@ -109,7 +111,26 @@ export async function sync({ silent = false } = {}) {
 
 export const app = { refresh, render, toast, sync, pullPush, get state() { return state; } };
 
+function watchForAppUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  const workers = navigator.serviceWorker;
+  const updateButton = document.getElementById('update-app');
+  let controller = workers.controller;
+  workers.addEventListener('controllerchange', () => {
+    // À la première installation, la page affichée est déjà la dernière version.
+    if (updateButton && controller && workers.controller) updateButton.hidden = false;
+    controller = workers.controller;
+  });
+  updateButton?.addEventListener('click', () => location.reload());
+  const registration = workers.register('sw.js', { updateViaCache: 'none' }).catch(() => null);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    registration.then((reg) => reg?.update()).catch(() => {});
+  });
+}
+
 async function boot() {
+  watchForAppUpdates();
   try {
     const athlete = await strava.handleRedirect();
     if (athlete) { toast(`Strava connecté${athlete.firstname ? ` : ${athlete.firstname}` : ''}. Import en cours…`); }
@@ -125,6 +146,11 @@ async function boot() {
   // Retour sur l'app (iPhone qui sort de veille, onglet réactivé) : on se remet à jour
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (currentRoute() === 'aujourdhui' && lastTodayRender !== today()) {
+      loadState().then(() => {
+        if (currentRoute() === 'aujourdhui') return render();
+      }).catch(console.warn);
+    }
     pullPush();
     const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;
     if (state.connected && stale) sync({ silent: true });
@@ -134,10 +160,6 @@ async function boot() {
     const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;
     if (!state.acts.length) sync();
     else if (stale) sync({ silent: true });
-  }
-
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 }
 
