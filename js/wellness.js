@@ -46,6 +46,34 @@ export function recoverySummary(wellness, date) {
   return { rec, date: d, fresh, avg, reasons: fresh ? reasons : [], level };
 }
 
+/**
+ * Tendance santé des 7 nuits avant `end` comparées aux 28 précédentes.
+ * Retourne { nights, avg, base, signals: [texte] } ; signals vide si pas assez de données.
+ */
+export function weekHealth(wellness, end) {
+  const pick = (from, n) => Array.from({ length: n }, (_, i) => wellness?.[addDays(end, -from - i)]).filter(Boolean);
+  const week = pick(1, 7), before = pick(8, 28);
+  const avgOf = (list, k) => {
+    const xs = list.map((r) => r[k]).filter(Number.isFinite);
+    return { v: mean(xs), n: xs.length };
+  };
+  const signals = [];
+  const out = { nights: week.length, avg: {}, base: {}, signals };
+  if (week.length < 4) return out;
+  for (const k of ['hrv', 'rhr', 'sleepH']) { out.avg[k] = avgOf(week, k); out.base[k] = avgOf(before, k); }
+  const { hrv, rhr, sleepH } = out.avg, b = out.base;
+  if (hrv.n >= 4 && b.hrv.n >= 10 && hrv.v < b.hrv.v * 0.93) {
+    signals.push(`VFC en baisse sur la semaine (${Math.round(hrv.v)} ms contre ${Math.round(b.hrv.v)})`);
+  }
+  if (rhr.n >= 4 && b.rhr.n >= 10 && rhr.v >= b.rhr.v + 3) {
+    signals.push(`FC au repos en hausse (${Math.round(rhr.v)} contre ${Math.round(b.rhr.v)})`);
+  }
+  if (sleepH.n >= 4 && (sleepH.v < 6.5 || (b.sleepH.n >= 10 && sleepH.v < b.sleepH.v - 0.5))) {
+    signals.push(`sommeil court (${fmtH(sleepH.v)} en moyenne)`);
+  }
+  return out;
+}
+
 export function fmtH(h) {
   const m = Math.round(h * 60);
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;

@@ -1,8 +1,8 @@
 // Tests du moteur (sans navigateur) : node tests/run.mjs
 import { activityTSS, fitnessSeries, currentFitness } from '../js/load.js';
-import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl, readSessionText } from '../js/plan.js';
+import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl, readSessionText, weekLoadFactor, weekHours } from '../js/plan.js';
 import { addDays, mondayOf, parsePace, fmtPace, dayIndex } from '../js/util.js';
-import { recoverySummary, wellnessLines } from '../js/wellness.js';
+import { recoverySummary, wellnessLines, weekHealth } from '../js/wellness.js';
 import { metricSuggestions, resolveSuggestion, cssReminder, fmtRaceTime } from '../js/metrics.js';
 
 let fails = 0, passes = 0;
@@ -150,6 +150,26 @@ ok(wellnessLines(W, '2026-11-30').includes('VFC 65 ms'), 'texte pour le coach');
   const ov = { '2026-12-01': [{ id: 'x', date: '2026-12-01', sport: 'bike', kind: 'custom', minutes: 25, title: 'Course à pied footing facile 40 min en allure aérobie', detail: '' }] };
   const d = weekPlan(mon, { profile, goals: [], caps: {}, overrides: ov }).days[1].sessions[0];
   ok(d.minutes === 40 && d.sport === 'run', `remplacement déjà enregistré corrigé (obtenu ${d.minutes} ${d.sport})`);
+}
+
+// --- Charge hebdo : réalisé + tendance santé
+{
+  ok(weekLoadFactor(1, { signals: [] }).factor === 1, 'plan fait, santé ok → 100 %');
+  ok(weekLoadFactor(0.7, { signals: [] }).factor === 0.92, '70 % réalisé → 92 %');
+  ok(weekLoadFactor(0.5, { signals: ['a', 'b'] }).factor === 0.75, 'peu fait + 2 signaux → plancher 75 %');
+  ok(weekLoadFactor(null, null).factor === 1, 'sans données → 100 %');
+  const w = {};
+  for (let i = 1; i <= 35; i++) w[addDays('2026-12-07', -i)] = { hrv: i <= 7 ? 55 : 65, rhr: i <= 7 ? 52 : 47, sleepH: 7.2 };
+  const h = weekHealth(w, '2026-12-07');
+  ok(h.signals.length === 2, `VFC en baisse + FC repos en hausse (obtenu ${h.signals.join(' | ')})`);
+  ok(weekHealth({}, '2026-12-07').signals.length === 0, 'sans nuits → aucun signal');
+  const info = { factor: 1 };
+  ok(weekHours(info, { hoursPerWeek: 10 }, null, 0.85) === 8.5, 'coefficient appliqué aux heures');
+  const base = weekPlan('2026-12-07', { profile, goals: [], caps: {} }).hours;
+  const red = weekPlan('2026-12-07', { profile, goals: [], caps: {}, adjust: { '2026-12-07': 0.85 } }).hours;
+  ok(red < base, `plan réduit (${base} → ${red} h)`);
+  const p = matchDay([{ sport: 'run', minutes: 40 }], [{ sport: 'run', movingTime: 25 * 60 }], true).items[0];
+  ok(p.status === 'partial', '25 min sur 40 → fait en partie');
 }
 
 console.log(`${passes} réussis, ${fails} échoué(s)`);

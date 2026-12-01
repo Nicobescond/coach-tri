@@ -4,8 +4,9 @@ import * as strava from './strava.js';
 import { commentActivity } from './coach.js';
 import { syncData } from './sync.js';
 import { currentFitness } from './load.js';
-import { capFromCtl, weekPlan, weekCompliance } from './plan.js';
-import { addDays, mondayOf, today } from './util.js';
+import { capFromCtl, weekPlan, weekCompliance, weekLoadFactor } from './plan.js';
+import { weekHealth } from './wellness.js';
+import { addDays, mondayOf, today, dayIndex } from './util.js';
 import * as todayView from './views/today.js';
 import * as weekView from './views/week.js';
 import * as goalsView from './views/goals.js';
@@ -27,17 +28,23 @@ export async function loadState() {
   for (const a of acts) { if (!actsByDate.has(a.date)) actsByDate.set(a.date, []); actsByDate.get(a.date).push(a); }
 
   // Plafond de volume pour cette semaine et la suivante, d'après la forme réelle et l'assiduité récente.
-  const caps = {};
+  // Coefficient de charge : bilan de la semaine précédente (part du plan faite) + tendance VFC / FC repos / sommeil.
+  const caps = {}, adjust = {}, loadAdjust = {};
   if (acts.length) {
-    const m0 = mondayOf(today());
-    const lastWeek = weekPlan(addDays(m0, -7), { profile, goals, caps: {}, overrides });
-    const compliance = weekCompliance(lastWeek, actsByDate, m0);
+    const t = today(), m0 = mondayOf(t), m1 = addDays(m0, 7);
+    const lastWeek = weekPlan(addDays(m0, -7), { profile, goals, caps: { [addDays(m0, -7)]: capFromCtl(fitness.ctl) }, overrides });
+    loadAdjust[m0] = weekLoadFactor(weekCompliance(lastWeek, actsByDate, m0), weekHealth(wellness, m0));
     caps[m0] = capFromCtl(fitness.ctl);
-    caps[addDays(m0, 7)] = capFromCtl(fitness.ctl + 3) * (compliance != null && compliance < 0.6 ? 0.85 : 1);
+    adjust[m0] = loadAdjust[m0].factor;
+    // Semaine suivante : bilan de la semaine en cours dès le jeudi (réalisé jusqu'à hier), santé des 7 dernières nuits.
+    const thisWeek = weekPlan(m0, { profile, goals, caps, adjust, overrides });
+    loadAdjust[m1] = weekLoadFactor(dayIndex(t) >= 3 ? weekCompliance(thisWeek, actsByDate, t) : null, weekHealth(wellness, t));
+    caps[m1] = capFromCtl(fitness.ctl + 3);
+    adjust[m1] = loadAdjust[m1].factor;
   }
   state = {
-    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics, demo: demoMode,
-    athlete: stravaInfo?.athlete, sharedStrava: !!stravaInfo?.shared, planCtx: { profile, goals, caps, overrides },
+    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics, demo: demoMode, loadAdjust,
+    athlete: stravaInfo?.athlete, sharedStrava: !!stravaInfo?.shared, planCtx: { profile, goals, caps, adjust, overrides },
   };
   return state;
 }

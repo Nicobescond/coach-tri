@@ -1,8 +1,8 @@
 import { weekPlan, matchDay, adaptDay, phaseHelp } from '../plan.js';
 import { tsbLabel } from '../load.js';
 import { commentActivity } from '../coach.js';
-import { addDays, mondayOf, today, fmtDate, esc, daysBetween, fmtHours } from '../util.js';
-import { sessionHTML, activityHTML, busy, suggestionsHTML, bindSuggestions } from './common.js';
+import { addDays, mondayOf, today, fmtDate, esc, daysBetween, fmtHours, fmtDuration } from '../util.js';
+import { sessionHTML, activityHTML, busy, suggestionsHTML, bindSuggestions, loadHTML } from './common.js';
 import { metricSuggestions, resolveSuggestion } from '../metrics.js';
 import { kv } from '../db.js';
 import { recoverySummary, fmtH } from '../wellness.js';
@@ -62,6 +62,11 @@ export async function render(el, s, app) {
   const recovery = recoverySummary(s.wellness, t);
   const todayAdapted = adaptDay(dayOf(t, ctx), { tsb: s.fitness.tsb, todayIso: t, yesterday, recovery });
   const m = matchDay(todayAdapted.sessions, s.actsByDate.get(t) || [], false);
+  for (const it of m.items) {
+    if (it.status === 'partial') {
+      todayAdapted.notes.push(`Séance faite en partie (${fmtDuration(it.actualMin)} sur ${fmtDuration(it.session.minutes)}) : on ne rattrape pas, la charge de la semaine prochaine en tiendra compte.`);
+    }
+  }
   const tomorrow = adaptDay(dayOf(addDays(t, 1), ctx), { tsb: s.fitness.tsb, todayIso: t });
 
   const f = s.fitness;
@@ -88,6 +93,7 @@ export async function render(el, s, app) {
       <span class="badge num">${fmtHours(week.hours)} prévues cette semaine</span>
     </div>
     <p class="muted small">${esc(phaseHelp(info.phase))}</p>
+    ${loadHTML(s.loadAdjust?.[week.monday], 'Charge de la semaine')}
 
     ${suggestionsHTML(metricSuggestions(s.profile, s.garminMetrics))}
 

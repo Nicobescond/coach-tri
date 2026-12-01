@@ -2,10 +2,10 @@ import { weekPlan, matchDay } from '../plan.js';
 import { weeklyReview, applyAdjustment, commentActivity } from '../coach.js';
 import { kv } from '../db.js';
 import { addDays, mondayOf, today, fmtDate, fmtDuration, esc, DAY_NAMES, SPORTS, fmtHours } from '../util.js';
-import { sportClass, activityLine, coachHTML, busy } from './common.js';
+import { sportClass, activityLine, coachHTML, busy, loadHTML } from './common.js';
 
 const ACTIONS = { repos: 'Repos', alleger: 'Alléger', remplacer: 'Remplacer' };
-const STATUS_TXT = { done: 'fait', partial: 'partiel', missed: 'manqué', todo: '' };
+const STATUS_TXT = { done: 'fait', partial: 'en partie', missed: 'manqué', todo: '' };
 
 function weekFromHash() {
   const p = location.hash.split('/')[2];
@@ -64,6 +64,7 @@ export async function render(el, s, app) {
         <div class="small muted">${esc(wk.info.phase)}${wk.info.recovery ? ' · allégée' : ''} · ${fmtHours(wk.hours)} prévues</div></div>
       <a class="btn small" href="#/semaine/${addDays(monday, 7)}" aria-label="Semaine suivante">→</a>
     </div>
+    ${loadHTML(s.loadAdjust?.[monday], monday > mondayOf(t) ? 'Charge prévue' : 'Charge de la semaine')}
     ${totals ? `<section class="card"><div class="totals">${totals}</div></section>` : ''}
     <section class="card">${daysHTML}</section>
     ${isCurrent ? `<section class="card">

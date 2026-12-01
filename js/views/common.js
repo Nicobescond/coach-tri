@@ -1,13 +1,21 @@
 import { esc, fmtDuration, fmtPace, SPORTS, fmtDate } from '../util.js';
 import { activityTSS } from '../load.js';
 
-const STATUS = { done: 'Fait', partial: 'Partiel', missed: 'Manqué', todo: 'À faire' };
+const STATUS = { done: 'Fait', partial: 'Fait en partie', missed: 'Manqué', todo: 'À faire' };
+
+/** Ligne d'explication du coefficient de charge de la semaine (vide si rien à dire). */
+export function loadHTML(adj, label) {
+  if (!adj || !adj.reasons.length) return '';
+  const pct = Math.round((1 - adj.factor) * 100);
+  const head = pct > 0 ? `${label} réduite de ${pct} %` : `${label} maintenue`;
+  return `<p class="small tone-${pct >= 10 ? 'warn' : 'good'}">${esc(head)} : ${esc(adj.reasons.join(', '))}.</p>`;
+}
 
 export function sportClass(sport) { return ['swim', 'bike', 'run'].includes(sport) ? sport : 'other'; }
 
 /** Une séance prévue (avec statut éventuel). */
 export function sessionHTML(s, item) {
-  const status = item ? `<div class="status ${item.status}">${STATUS[item.status]}${item.actualMin ? ` · ${fmtDuration(item.actualMin)}` : ''}</div>` : '';
+  const status = item ? `<div class="status ${item.status}">${STATUS[item.status]}${item.actualMin ? ` · ${fmtDuration(item.actualMin)}${item.status === 'partial' ? ` sur ${fmtDuration(s.minutes)}` : ''}` : ''}</div>` : '';
   return `<div class="session">
     <div class="bar ${sportClass(s.sport)}"></div>
     <div>

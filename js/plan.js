@@ -99,10 +99,30 @@ export function phaseInfo(dateIso, goals = []) {
 function family(goal) { return RACE_TYPES[goal?.type]?.family || 'tri'; }
 
 /** Heures prévues pour la semaine. `cap` = plafond lié à la forme actuelle (semaines proches). */
-export function weekHours(info, profile, cap) {
+export function weekHours(info, profile, cap, adjust = 1) {
   let h = (Number(profile?.hoursPerWeek) || 8) * info.factor;
   if (cap) h = Math.min(h, cap);
-  return Math.round(h * 10) / 10;
+  return Math.round(h * (adjust || 1) * 10) / 10;
+}
+
+/**
+ * Coefficient de charge d'une semaine d'après le bilan de la semaine qui précède :
+ * part du plan réellement faite (compliance) et tendance VFC / FC au repos / sommeil (health, voir wellness.js).
+ * Retourne { factor (0,75 à 1), compliance, reasons: [texte] }.
+ */
+export function weekLoadFactor(compliance, health) {
+  const reasons = [];
+  let factor = 1;
+  if (compliance != null) {
+    const pct = Math.round(compliance * 100);
+    if (compliance < 0.6) { factor *= 0.85; reasons.push(`${pct} % du plan réalisé`); }
+    else if (compliance < 0.8) { factor *= 0.92; reasons.push(`${pct} % du plan réalisé`); }
+  }
+  const signals = health?.signals || [];
+  if (signals.length >= 2) factor *= 0.85;
+  else if (signals.length === 1) factor *= 0.92;
+  reasons.push(...signals);
+  return { factor: Math.max(0.75, Math.round(factor * 100) / 100), compliance, reasons };
 }
 
 /** Plafond hebdo raisonnable d'après la forme (CTL) : on ne double pas la charge du jour au lendemain. */
@@ -110,7 +130,7 @@ export function capFromCtl(ctl) { return Math.max(4, (7 * (ctl + 6)) / 55); }
 
 /**
  * Séances prévues pour une semaine (lundi → dimanche).
- * ctx = { profile, goals, caps: { [lundi]: heures }, overrides: { [date]: [séances] } }
+ * ctx = { profile, goals, caps: { [lundi]: heures }, adjust: { [lundi]: coefficient }, overrides: { [date]: [séances] } }
  * Retourne { monday, info, hours, days: [{ date, sessions }] }.
  */
 const PRIO = { long: 0, quality: 1, tempo: 2, brick: 3, technique: 4, endurance: 5, easy: 6 };
@@ -211,10 +231,10 @@ export function scheduleWeek(slots, avail) {
 }
 
 export function weekPlan(monday, ctx) {
-  const { profile = {}, goals = [], caps = {}, overrides = {} } = ctx;
+  const { profile = {}, goals = [], caps = {}, overrides = {}, adjust = {} } = ctx;
   const info = phaseInfo(monday, goals);
   const fam = info.family || profile.mainSport || 'tri';
-  const hours = weekHours(info, profile, caps[monday]);
+  const hours = weekHours(info, profile, caps[monday], adjust[monday]);
   const split = SPLIT[fam];
   const days = Array.from({ length: 7 }, (_, i) => ({ date: addDays(monday, i), sessions: [] }));
 

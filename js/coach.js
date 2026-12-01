@@ -74,6 +74,13 @@ function planText(state, from, days) {
   return out.join('\n');
 }
 
+/** Coefficients de charge déjà appliqués au plan (réalisé + tendance santé), pour que le coach ne les double pas. */
+function loadText(state) {
+  const lines = Object.entries(state.loadAdjust || {}).filter(([, a]) => a.reasons.length)
+    .map(([m, a]) => `Charge de la semaine du ${m} déjà ajustée à ${Math.round(a.factor * 100)} % : ${a.reasons.join(', ')}.`);
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
 function context(state) {
   const info = phaseInfo(today(), state.goals);
   const f = state.fitness;
@@ -83,7 +90,7 @@ function context(state) {
 
 ## Situation\nAujourd'hui : ${today()}. Phase : ${info.phase}${info.recovery ? ' (semaine allégée)' : ''}${info.race ? `, course cible ${info.race.name} dans ${info.weeksToRace} semaine(s)` : ''}.
 Forme (CTL) ${f.ctl}, fatigue (ATL) ${f.atl}, fraîcheur (TSB) ${f.tsb}.
-
+${loadText(state)}
 ## 4 dernières semaines\n${weeklyHistory(state.acts, state.profile)}${recoveryBlock(state)}`;
 }
 
