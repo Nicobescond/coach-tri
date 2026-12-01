@@ -3,9 +3,10 @@ name: Garmin vers Coach Tri
 # Chaque matin : récupère sommeil, VFC, FC au repos, Body Battery… et les envoie au Worker.
 # Secret à créer dans le dépôt : APP_TOKEN (Settings → Secrets and variables → Actions).
 on:
+  # GitHub peut retarder ou sauter un lancement programmé (surtout aux heures rondes) :
+  # plusieurs créneaux à des minutes peu demandées, relancer ne fait que réécrire les 3 derniers jours.
   schedule:
-    - cron: '15 5 * * *'   # 6 h 15 (heure d'hiver de Paris)
-    - cron: '30 9 * * *'   # rattrapage en fin de matinée
+    - cron: '47 4,5,6,7,8,10,13 * * *'   # 5 h 47 → 14 h 47 (heure d'hiver de Paris)
   workflow_dispatch:
     inputs:
       days:
