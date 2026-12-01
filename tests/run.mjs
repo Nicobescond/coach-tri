@@ -1,6 +1,6 @@
 // Tests du moteur (sans navigateur) : node tests/run.mjs
 import { activityTSS, fitnessSeries, currentFitness } from '../js/load.js';
-import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl } from '../js/plan.js';
+import { phaseInfo, weekPlan, matchDay, adaptDay, planOverview, capFromCtl, readSessionText } from '../js/plan.js';
 import { addDays, mondayOf, parsePace, fmtPace, dayIndex } from '../js/util.js';
 import { recoverySummary, wellnessLines } from '../js/wellness.js';
 import { metricSuggestions, resolveSuggestion, cssReminder, fmtRaceTime } from '../js/metrics.js';
@@ -137,6 +137,20 @@ const adR = adaptDay(dayR, { tsb: 0, todayIso: dayR.date, recovery: { level: 'lo
 ok(adR.sessions.every((x) => !x.key) && adR.notes[0].includes('VFC basse'), 'mauvaise récupération → séance intense allégée');
 ok(adaptDay(dayR, { tsb: 0, todayIso: dayR.date, recovery: { level: 'ok', reasons: [] } }).sessions === dayR.sessions, 'bonne récupération → plan inchangé');
 ok(wellnessLines(W, '2026-11-30').includes('VFC 65 ms'), 'texte pour le coach');
+
+// --- Séance remplacée par le coach : durée et sport lus dans son texte
+{
+  const r = readSessionText('Course à pied footing facile 40 min en allure aérobie');
+  ok(r.minutes === 40 && r.sport === 'run', `texte coach 40 min course (obtenu ${r.minutes} ${r.sport})`);
+  ok(readSessionText('Vélo endurance 1 h 15 en zone 2').minutes === 75, '1 h 15 = 75 min');
+  ok(readSessionText('Sortie vélo 1h30').minutes === 90, '1h30 = 90 min');
+  ok(readSessionText('Natation technique 45 min dont 8 x 50 m').sport === 'swim', 'natation détectée');
+  ok(readSessionText('Repos actif').minutes === 0, 'sans durée → 0');
+  const mon = '2026-11-30';
+  const ov = { '2026-12-01': [{ id: 'x', date: '2026-12-01', sport: 'bike', kind: 'custom', minutes: 25, title: 'Course à pied footing facile 40 min en allure aérobie', detail: '' }] };
+  const d = weekPlan(mon, { profile, goals: [], caps: {}, overrides: ov }).days[1].sessions[0];
+  ok(d.minutes === 40 && d.sport === 'run', `remplacement déjà enregistré corrigé (obtenu ${d.minutes} ${d.sport})`);
+}
 
 console.log(`${passes} réussis, ${fails} échoué(s)`);
 process.exit(fails ? 1 : 0);

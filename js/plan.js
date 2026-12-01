@@ -268,8 +268,34 @@ export function weekPlan(monday, ctx) {
     }
   }
 
-  for (const d of days) if (overrides[d.date]) d.sessions = overrides[d.date];
+  for (const d of days) {
+    if (!overrides[d.date]) continue;
+    // Séance rédigée par le coach : la durée et le sport annoncés dans son texte font foi
+    // (corrige aussi les remplacements enregistrés avec la durée de la séance d'origine).
+    d.sessions = overrides[d.date].map((s) => {
+      if (s.kind !== 'custom') return s;
+      const r = readSessionText(s.title);
+      return { ...s, minutes: r.minutes || s.minutes, sport: r.sport || s.sport };
+    });
+  }
   return { monday, info, hours, days };
+}
+
+/** Durée (min) et sport lus dans un texte libre : « footing facile 40 min », « 1 h 15 de vélo »… (0 / '' si absent). */
+export function readSessionText(text = '') {
+  const t = String(text).toLowerCase();
+  let minutes = 0;
+  const h = t.match(/(\d+(?:[.,]\d+)?)\s*h(?:eures?)?\b\s*(\d{1,2})?/) || t.match(/(\d+(?:[.,]\d+)?)\s*h(\d{2})/);
+  const m = t.match(/(\d+)\s*(?:min|mn)\b|(\d+)\s*min/);
+  const hPos = h ? h.index : Infinity, mPos = m ? m.index : Infinity;
+  if (h && hPos <= mPos) minutes = Math.round(parseFloat(h[1].replace(',', '.')) * 60) + (h[2] ? Number(h[2]) : 0);
+  else if (m) minutes = Number(m[1] || m[2]);
+  const found = [
+    ['swim', /natation|nage|nager|piscine|crawl/],
+    ['bike', /vélo|velo|home[- ]?trainer|cyclisme|\bbike\b/],
+    ['run', /course à pied|footing|jogging|\bcap\b|\brun\b|fractionné|\bcourir/],
+  ].map(([sport, re]) => [sport, t.search(re)]).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1]);
+  return { minutes: minutes > 0 && minutes <= 600 ? minutes : 0, sport: found[0]?.[0] || '' };
 }
 
 function titleFor(sport, kind) {

@@ -2,7 +2,7 @@
 import { kv } from './db.js';
 import { workerFetch } from './strava.js';
 import { activityTSS } from './load.js';
-import { phaseInfo, weekPlan, RACE_TYPES } from './plan.js';
+import { phaseInfo, weekPlan, RACE_TYPES, readSessionText } from './plan.js';
 import { addDays, mondayOf, today, fmtDuration, fmtPace, SPORTS, fmtDate } from './util.js';
 import { wellnessLines } from './wellness.js';
 import { fmtRaceTime } from './metrics.js';
@@ -192,8 +192,10 @@ export async function applyAdjustment(state, reviewDate, idx) {
     sessions = day.sessions.map((s) => ({ ...s, kind: 'easy', key: false, minutes: Math.max(20, Math.round(s.minutes * 0.6 / 5) * 5),
       title: `${s.title} → allégée`, detail: `Allégée par le coach : ${adj.raison}`, adapted: true }));
   } else {
-    sessions = [{ id: `${adj.date}-coach`, date: adj.date, sport: day.sessions[0]?.sport || 'other', kind: 'custom',
-      minutes: total || 45, key: false, title: adj.seance || 'Séance du coach', detail: adj.raison, adapted: true }];
+    // Durée et sport de la séance proposée (et non ceux de la séance remplacée).
+    const r = readSessionText(adj.seance);
+    sessions = [{ id: `${adj.date}-coach`, date: adj.date, sport: r.sport || day.sessions[0]?.sport || 'other', kind: 'custom',
+      minutes: r.minutes || total || 45, key: false, title: adj.seance || 'Séance du coach', detail: adj.raison, adapted: true }];
   }
   const overrides = await kv.get('overrides', {});
   overrides[adj.date] = sessions;
