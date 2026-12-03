@@ -8,6 +8,10 @@
 //   ALLOWED_ORIGIN        (texte)   ex. https://monpseudo.github.io  (ou * pour tester)
 //   ANTHROPIC_API_KEY     (secret)  facultatif : active le coach IA
 //   CLAUDE_MODEL          (texte)   facultatif : défaut claude-sonnet-5-5
+//   GITHUB_TOKEN          (secret)  facultatif : jeton GitHub (dépôt coach-tri, droit « Actions : lecture et écriture »)
+//                                   pour relancer la récupération Garmin quand GitHub a sauté son lancement programmé
+//   GITHUB_REPO           (texte)   facultatif : ex. Nicobescond/coach-tri
+// Déclencheur (Settings → Triggers → Cron Triggers), avec GITHUB_TOKEN : 17 4-13 * * *
 // Liaison (Settings → Bindings) :
 //   DATA                  (KV namespace) facultatif : synchro entre appareils, connexion Strava partagée,
 //                         clé Garmin et données de récupération (sommeil, VFC…) envoyées par garmin/garmin_sync.py
@@ -123,6 +127,46 @@ async function coach(env, body) {
   return { status: 200, data };
 }
 
+// ---------- Relance de la récupération Garmin (GitHub Actions) ----------
+
+const GARMIN_WORKFLOW = 'garmin.yml';
+
+/** Date du jour à Paris (AAAA-MM-JJ). */
+function parisToday(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/**
+ * Lance la récupération Garmin sur GitHub si la nuit du jour manque et qu'aucune relance n'a eu lieu récemment.
+ * Retourne { dispatched, reason }.
+ */
+async function garminRefresh(env, { minGapMin = 40, force = false } = {}) {
+  if (!env.DATA) return { dispatched: false, reason: 'kv' };
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { dispatched: false, reason: 'not-configured' };
+  if (!(await env.DATA.get('garmin_tokens'))) return { dispatched: false, reason: 'garmin-not-connected' };
+  const day = parisToday();
+  const stored = (await env.DATA.get('data', 'json')) || {};
+  const rec = stored.wellness?.value?.[day];
+  if (!force && rec && (Number.isFinite(rec.sleepH) || Number.isFinite(rec.hrv))) return { dispatched: false, reason: 'up-to-date' };
+  const last = await env.DATA.get('garmin_dispatch', 'json');
+  if (last?.at && Date.now() - Date.parse(last.at) < minGapMin * 60000) return { dispatched: false, reason: 'recent', last: last.at };
+  const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${GARMIN_WORKFLOW}/dispatches`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'coach-tri-worker', 'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ref: 'main', inputs: { days: '3' } }),
+  });
+  if (res.status !== 204) {
+    const detail = (await res.text()).slice(0, 200);
+    await env.DATA.put('garmin_dispatch', JSON.stringify({ at: new Date().toISOString(), ok: false, status: res.status, detail }));
+    return { dispatched: false, reason: 'github-error', status: res.status, detail };
+  }
+  await env.DATA.put('garmin_dispatch', JSON.stringify({ at: new Date().toISOString(), ok: true }));
+  return { dispatched: true, reason: 'missing-today' };
+}
+
 // ---------- Routes ----------
 
 export default {
@@ -190,7 +234,14 @@ export default {
         return json({ ok: true }, 200, h);
       }
       if (p === '/garmin/status') {
-        return json({ connected: !!(await env.DATA.get('garmin_tokens')), last: await env.DATA.get('garmin_last', 'json') }, 200, h);
+        return json({
+          connected: !!(await env.DATA.get('garmin_tokens')), last: await env.DATA.get('garmin_last', 'json'),
+          autoRefresh: !!(env.GITHUB_TOKEN && env.GITHUB_REPO), lastDispatch: await env.DATA.get('garmin_dispatch', 'json'),
+        }, 200, h);
+      }
+      if (p === '/garmin/refresh' && req.method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        return json(await garminRefresh(env, body?.force ? { minGapMin: 5, force: true } : { minGapMin: 30 }), 200, h);
       }
       if (p === '/garmin/logout' && req.method === 'POST') {
         await env.DATA.delete('garmin_tokens');
@@ -217,5 +268,10 @@ export default {
     } catch (e) {
       return json({ error: String(e.message || e) }, 500, h);
     }
+  },
+
+  // Déclencheur programmé Cloudflare (fiable, contrairement aux lancements programmés de GitHub).
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(garminRefresh(env).catch((e) => console.warn('Relance Garmin :', e.message)));
   },
 };

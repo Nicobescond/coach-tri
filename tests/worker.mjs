@@ -97,5 +97,35 @@ ok(r.status === 501, 'Garmin sans KV → 501');
 await worker.fetch(req('/strava/logout', { method: 'POST' }), kvEnv);
 ok(!(await (await worker.fetch(req('/strava/status'), kvEnv)).json()).connected, 'déconnexion partagée');
 
+// --- Relance Garmin via GitHub (route et déclencheur programmé)
+{
+  const ghEnv = { ...kvEnv, GITHUB_TOKEN: 'gh', GITHUB_REPO: 'moi/coach-tri' };
+  const prevFetch = globalThis.fetch;
+  const gh = [];
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).startsWith('https://api.github.com/')) { gh.push({ url: String(url), init }); return new Response(null, { status: 204 }); }
+    return prevFetch(url, init);
+  };
+  store.delete('garmin_dispatch');
+  let x = await (await worker.fetch(req('/garmin/refresh', { method: 'POST' }), kvEnv)).json();
+  ok(x.reason === 'not-configured' && !gh.length, 'relance sans jeton GitHub → non configurée');
+  await worker.fetch(req('/garmin/tokens', { method: 'POST', body: { tokens: 'g' } }), ghEnv);
+  x = await (await worker.fetch(req('/garmin/refresh', { method: 'POST' }), ghEnv)).json();
+  ok(x.dispatched && gh.length === 1 && gh[0].url.endsWith('/repos/moi/coach-tri/actions/workflows/garmin.yml/dispatches')
+    && gh[0].init.headers['User-Agent'], `nuit manquante → relance GitHub (${JSON.stringify(x)})`);
+  x = await (await worker.fetch(req('/garmin/refresh', { method: 'POST' }), ghEnv)).json();
+  ok(!x.dispatched && x.reason === 'recent' && gh.length === 1, 'pas de seconde relance dans les 30 min');
+  store.delete('garmin_dispatch');
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  await worker.fetch(req('/wellness', { method: 'POST', body: { days: { [day]: { sleepH: 7.5 } } } }), ghEnv);
+  const waits = [];
+  await worker.scheduled({}, ghEnv, { waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  ok(gh.length === 1, 'nuit du jour présente → pas de relance programmée');
+  x = await (await worker.fetch(req('/garmin/refresh', { method: 'POST', body: { force: true } }), ghEnv)).json();
+  ok(x.dispatched && gh.length === 2, 'bouton « Récupérer maintenant » → relance forcée');
+  globalThis.fetch = prevFetch;
+}
+
 console.log(fails ? `${fails} échec(s)` : 'Worker : tous les tests réussis');
 process.exit(fails ? 1 : 0);

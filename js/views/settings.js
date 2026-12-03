@@ -52,7 +52,8 @@ export async function render(el, s, app) {
         const days = Object.keys(s.wellness || {}).sort();
         return days.length
           ? `<p>Connecté. Dernières données : <b>${esc(new Date(days.at(-1) + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</b> (${days.length} jours en mémoire).</p>
-             <p class="hint">Récupérées automatiquement chaque matin par GitHub. Si elles s'arrêtent, relancez « Connexion Garmin » sur le PC.</p>`
+             <p class="hint">Récupérées chaque matin par GitHub, relancées par le Worker tant que la nuit du jour manque. Si elles s'arrêtent plusieurs jours, relancez « Connexion Garmin » sur le PC.</p>
+             <button class="btn small" id="garminNow">Récupérer maintenant</button>`
           : `<p class="muted">Pas encore connecté. Sur le PC, double-cliquez sur <b>garmin\\Connexion Garmin.cmd</b> dans le dossier de l'application.</p>`;
       })()}
     </section>
@@ -100,6 +101,21 @@ export async function render(el, s, app) {
     if (!confirm(s.sharedStrava ? 'Déconnecter Strava sur tous vos appareils ? Les activités déjà importées sont conservées.' : 'Déconnecter Strava ? Les activités déjà importées sont conservées.')) return;
     await strava.disconnect(); await app.refresh();
   });
+  el.querySelector('#garminNow')?.addEventListener('click', (e) => busy(e.target, 'Demande envoyée…', async () => {
+    const MSG = {
+      'not-configured': 'Relance non configurée : ajoutez GITHUB_TOKEN et GITHUB_REPO au Worker (voir README).',
+      'garmin-not-connected': 'Garmin n’est pas connecté : lancez « Connexion Garmin » sur le PC.',
+      recent: 'Récupération déjà lancée il y a peu : les données arrivent dans quelques minutes.',
+      'github-error': 'GitHub a refusé la demande : vérifiez le jeton GITHUB_TOKEN du Worker.',
+    };
+    try {
+      const r = await strava.workerFetch('/garmin/refresh', { method: 'POST', body: { force: true } });
+      if (r.dispatched) {
+        app.toast('Récupération lancée : les données arrivent d’ici 2 minutes.');
+        setTimeout(() => app.pullPush(), 120000);
+      } else app.toast(MSG[r.reason] || 'Données déjà à jour.', !!MSG[r.reason] && r.reason !== 'recent');
+    } catch (err) { app.toast(err.message, true); }
+  }));
   el.querySelector('#syncData').onclick = (e) => busy(e.target, 'Synchro…', async () => {
     await app.pullPush();
     await app.refresh();

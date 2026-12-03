@@ -120,6 +120,24 @@ export async function sync({ silent = false } = {}) {
   } finally { syncing = false; }
 }
 
+// ---------- Garmin : relance si la nuit du jour n'est pas arrivée ----------
+let garminAsked = 0;
+/** Demande au Worker de relancer la récupération Garmin (GitHub), puis reprend les données 2 et 4 min plus tard. */
+async function garminCatchUp() {
+  if (demoMode || !state?.settings?.appToken || Date.now() - garminAsked < 30 * 60000) return;
+  const rec = state.wellness?.[today()];
+  if (rec && (Number.isFinite(rec.sleepH) || Number.isFinite(rec.hrv))) return;
+  if (new Date().getHours() < 6) return; // la nuit n'est pas finie
+  garminAsked = Date.now();
+  try {
+    const r = await strava.workerFetch('/garmin/refresh', { method: 'POST' });
+    if (r?.dispatched || r?.reason === 'recent') {
+      setTimeout(pullPush, 120000);
+      setTimeout(pullPush, 240000);
+    }
+  } catch (e) { console.warn('Relance Garmin :', e.message); }
+}
+
 export const app = { refresh, render, toast, sync, pullPush, get state() { return state; } };
 
 function watchForAppUpdates() {
@@ -171,10 +189,12 @@ async function boot() {
       }).catch(console.warn);
     }
     pullPush();
+    garminCatchUp();
     const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;
     if (state.connected && stale) sync({ silent: true });
   });
 
+  garminCatchUp();
   if (state.connected) {
     const stale = !state.lastSync || Date.now() - new Date(state.lastSync).getTime() > 30 * 60000;
     if (!state.acts.length) sync();

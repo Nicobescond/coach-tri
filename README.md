@@ -71,6 +71,14 @@ Garmin n'ouvre pas ces données aux particuliers : on utilise la bibliothèque n
    Les 21 derniers jours sont envoyés immédiatement.
 3. GitHub → dépôt → **Settings → Secrets and variables → Actions → New repository secret** : `APP_TOKEN` = votre code d'accès.
 4. GitHub → **Actions → Garmin vers Coach Tri → Run workflow** pour tester. Ensuite la récupération tourne seule chaque matin.
+5. **Relance fiable (recommandé)** : GitHub saute souvent ses lancements programmés. Le Worker peut relancer lui-même
+   la récupération tant que la nuit du jour manque :
+   - GitHub → photo de profil → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token** :
+     dépôt `coach-tri` uniquement, permission **Actions : Read and write**, expiration au choix (à renouveler à l'échéance).
+   - Cloudflare → Worker `coach-tri` → **Settings → Variables and Secrets** : `GITHUB_TOKEN` (Secret) = ce jeton,
+     `GITHUB_REPO` (Texte) = `votre-compte/coach-tri`.
+   - **Settings → Trigger events → Add → Cron Triggers** : `17 4-13 * * *` (toutes les heures de 5 h 17 à 14 h 17 en hiver).
+   - L'application demande aussi la relance à l'ouverture si la nuit manque ; Réglages → Garmin → **Récupérer maintenant** la force.
 
 L'app affiche un cadre **Récupération**, allège la séance intense du jour si VFC, FC au repos ou sommeil sont mauvais,
 et transmet ces données au coach IA. Si la récupération s'arrête (changement côté Garmin, clé expirée), relancez l'étape 2.
