@@ -53,6 +53,7 @@ export async function render(el, s, app) {
         return days.length
           ? `<p>Connecté. Dernières données : <b>${esc(new Date(days.at(-1) + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</b> (${days.length} jours en mémoire).</p>
              <p class="hint">Récupérées chaque matin par GitHub, relancées par le Worker tant que la nuit du jour manque. Si elles s'arrêtent plusieurs jours, relancez « Connexion Garmin » sur le PC.</p>
+             <p class="hint" id="garminLast"></p>
              <button class="btn small" id="garminNow">Récupérer maintenant</button>`
           : `<p class="muted">Pas encore connecté. Sur le PC, double-cliquez sur <b>garmin\\Connexion Garmin.cmd</b> dans le dossier de l'application.</p>`;
       })()}
@@ -101,6 +102,22 @@ export async function render(el, s, app) {
     if (!confirm(s.sharedStrava ? 'Déconnecter Strava sur tous vos appareils ? Les activités déjà importées sont conservées.' : 'Déconnecter Strava ? Les activités déjà importées sont conservées.')) return;
     await strava.disconnect(); await app.refresh();
   });
+  // État de la dernière récupération Garmin (heure, nuits reçues, erreurs renvoyées par Garmin)
+  const lastEl = el.querySelector('#garminLast');
+  if (lastEl && !s.demo) {
+    strava.workerFetch('/garmin/status').then((g) => {
+      const l = g.last;
+      if (!l?.at) return;
+      const when = new Date(l.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+      const errs = Object.entries(l.errors || {}).map(([k, v]) => `${k} × ${v.count} (${v.error})`);
+      const parts = [`Dernière récupération : ${when}, ${l.days ?? 0} jour(s) reçu(s)`];
+      if (l.today === false) parts.push('nuit du jour pas encore chez Garmin (synchronisez la montre avec Garmin Connect)');
+      if (errs.length) parts.push(`erreurs Garmin : ${errs.join(', ')}`);
+      if (g.lastDispatch?.at) parts.push(`dernière relance : ${new Date(g.lastDispatch.at).toLocaleTimeString('fr-FR', { timeStyle: 'short' })}${g.lastDispatch.ok === false ? ` (refusée par GitHub, code ${g.lastDispatch.status})` : ''}`);
+      lastEl.textContent = `${parts.join(' ; ')}.`;
+      if (errs.length || l.days === 0) lastEl.classList.add('tone-warn');
+    }).catch(() => {});
+  }
   el.querySelector('#garminNow')?.addEventListener('click', (e) => busy(e.target, 'Demande envoyée…', async () => {
     const MSG = {
       'not-configured': 'Relance non configurée : ajoutez GITHUB_TOKEN et GITHUB_REPO au Worker (voir README).',

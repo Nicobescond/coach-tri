@@ -53,11 +53,28 @@ def call(path: str, token: str, body=None):
         sys.exit(f"Worker : {msg or e}")
 
 
+ERRORS: dict = {}
+
+
+def short_error(e: Exception) -> str:
+    """Type d'erreur et code HTTP éventuel, sans aucune donnée personnelle (pas d'URL, pas de valeur)."""
+    status = getattr(getattr(e, "response", None), "status_code", None) or getattr(e, "status_code", None) or getattr(e, "status", None)
+    m = re.search(r"\b(401|403|404|429|5\d\d)\b", str(e))
+    code = status or (m.group(1) if m else None)
+    return f"{type(e).__name__}{f' HTTP {code}' if code else ''}"
+
+
 def safe(fn, *args):
-    """Appelle Garmin sans jamais faire échouer tout le script pour une donnée manquante."""
+    """Appelle Garmin sans faire échouer tout le script pour une donnée manquante, mais compte les erreurs."""
     try:
         return fn(*args)
-    except Exception:
+    except Exception as e:  # noqa: BLE001
+        name = getattr(fn, "__name__", "appel")
+        if name == "<lambda>":
+            name = "get_lactate_threshold"
+        err = ERRORS.setdefault(name, {"count": 0, "error": ""})
+        err["count"] += 1
+        err["error"] = short_error(e)
         return None
 
 
@@ -190,10 +207,18 @@ def main() -> None:
 
     found = metrics(api)
     call("/garmin/tokens", token, {"tokens": api.client.dumps()})
-    call("/wellness", token, {"days": out, "metrics": found})
+    report = {"dates": sorted(out), "today": today.isoformat() in out, "errors": ERRORS}
+    call("/wellness", token, {"days": out, "metrics": found, "report": report})
     fields = sorted({k for r in out.values() for k in r})
-    print(f"{len(out)} jour(s) envoyés à Coach Tri. Données trouvées : {', '.join(fields) or 'aucune'}.")
+    print(f"{len(out)} jour(s) envoyés à Coach Tri ({', '.join(sorted(out)) or 'aucun'}). Données trouvées : {', '.join(fields) or 'aucune'}.")
     print(f"Repères Garmin : {', '.join(sorted(found)) or 'aucun'}.")
+    if not report["today"]:
+        print(f"Nuit du {today.isoformat()} absente chez Garmin (montre pas encore synchronisée avec Garmin Connect ?).")
+    for name, err in sorted(ERRORS.items()):
+        print(f"Erreur Garmin : {name} × {err['count']} : {err['error']}")
+    if not out and ERRORS:
+        sys.exit("Aucune donnée récupérée : Garmin refuse les demandes (voir erreurs ci-dessus). "
+                 "Si c'est une erreur 401/403, relancez « Connexion Garmin » sur le PC.")
 
     if mode == "login" and out:
         last = out[max(out)]

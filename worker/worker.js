@@ -248,7 +248,8 @@ export default {
         return json({ ok: true }, 200, h);
       }
       if (p === '/wellness' && req.method === 'POST') {
-        const { days, metrics } = await req.json();
+        const lastBody = await req.json();
+        const { days, metrics } = lastBody;
         const clean = {};
         for (const [d, rec] of Object.entries(days || {})) {
           if (/^\d{4}-\d{2}-\d{2}$/.test(d) && rec && typeof rec === 'object') clean[d] = rec;
@@ -256,7 +257,16 @@ export default {
         const items = { wellness: { value: clean, at: Date.now() } };
         if (metrics && typeof metrics === 'object' && Object.keys(metrics).length) items.garminMetrics = { value: metrics, at: Date.now() };
         await syncData(env, { items });
-        await env.DATA.put('garmin_last', JSON.stringify({ at: new Date().toISOString(), days: Object.keys(clean).length }));
+        const { report } = lastBody;
+        const errors = {};
+        for (const [k, v] of Object.entries(report?.errors || {}).slice(0, 20)) {
+          errors[String(k).slice(0, 40)] = { count: Number(v?.count) || 0, error: String(v?.error || '').slice(0, 80) };
+        }
+        await env.DATA.put('garmin_last', JSON.stringify({
+          at: new Date().toISOString(), days: Object.keys(clean).length,
+          dates: Array.isArray(report?.dates) ? report.dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-10) : undefined,
+          today: report ? !!report.today : undefined, errors,
+        }));
         return json({ ok: true, days: Object.keys(clean).length }, 200, h);
       }
 
