@@ -7,7 +7,7 @@ const STATUS = { done: 'Fait', partial: 'Fait en partie', missed: 'Manqué', tod
 export function loadHTML(adj, label) {
   if (!adj || !adj.reasons.length) return '';
   const pct = Math.round((1 - adj.factor) * 100);
-  const head = pct > 0 ? `${label} réduite de ${pct} %` : `${label} maintenue`;
+  const head = pct > 0 ? `${label} réduite de ${pct} %` : pct < 0 ? `${label} augmentée de ${-pct} %` : `${label} maintenue`;
   return `<p class="small tone-${pct >= 10 ? 'warn' : 'good'}">${esc(head)} : ${esc(adj.reasons.join(', '))}.</p>`;
 }
 

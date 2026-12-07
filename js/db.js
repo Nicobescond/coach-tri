@@ -31,7 +31,7 @@ function tx(store, mode, fn) {
 }
 
 /** Clés partagées entre appareils (voir sync.js) : chaque écriture est horodatée. */
-export const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics'];
+export const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics', 'chat', 'weekPlans'];
 
 export const kv = demoMode ? {
   get: async (key, fallback = null) => structuredClone(demoValues.get(key) ?? fallback),
@@ -61,7 +61,7 @@ export const activities = demoMode ? {
   clear: () => tx('activities', 'readwrite', (s) => { s.clear(); }),
 };
 
-const KV_KEYS = ['settings', 'profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics', 'lastSync'];
+const KV_KEYS = ['settings', 'profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics', 'chat', 'weekPlans', 'lastSync'];
 
 /** Sauvegarde complète (sans les jetons Strava). */
 export async function exportAll() {

@@ -172,5 +172,22 @@ ok(wellnessLines(W, '2026-11-30').includes('VFC 65 ms'), 'texte pour le coach');
   ok(p.status === 'partial', '25 min sur 40 → fait en partie');
 }
 
+// --- Discussion avec le coach : propositions, historique, volume choisi
+{
+  const { weekChangeFactor, cleanProposal, chatHistory, chatMessages } = await import('../js/coach.js');
+  ok(weekChangeFactor(15).factor === 1.15 && weekChangeFactor(40).pct === 20 && weekChangeFactor(-80).pct === -50, 'volume borné −50 / +20 %');
+  const t = '2026-12-07';
+  ok(cleanProposal({ type: 'semaine', lundi: '2026-12-16', pourcentage: 30 }, t)?.lundi === '2026-12-14', 'semaine ramenée au lundi, +20 % max');
+  ok(cleanProposal({ type: 'semaine', lundi: '2026-11-30', pourcentage: 10 }, t) === null, 'semaine passée refusée');
+  ok(cleanProposal({ type: 'seance', date: '2026-12-09', action: 'remplacer', seance: '' }, t) === null, 'remplacement sans séance refusé');
+  ok(cleanProposal({ type: 'seance', date: '2026-12-09', action: 'repos' }, t)?.action === 'repos', 'repos accepté');
+  const msgs = chatMessages({ b: { role: 'assistant', text: 'B', at: '2' }, a: { role: 'assistant', text: 'A', at: '1' }, c: { role: 'user', text: 'C', at: '3' }, d: { role: 'user', text: 'D', at: '4' } });
+  const h = chatHistory(msgs);
+  ok(h.length === 1 && h[0].role === 'user' && h[0].content === 'C\n\nD', 'historique : commence par l’athlète, messages fusionnés');
+  const base = weekPlan('2026-12-14', { profile, goals: [], caps: {} }).hours;
+  const up = weekPlan('2026-12-14', { profile, goals: [], caps: {}, adjust: { '2026-12-14': 1.15 } }).hours;
+  ok(up > base, `semaine renforcée (${base} → ${up} h)`);
+}
+
 console.log(`${passes} réussis, ${fails} échoué(s)`);
 process.exit(fails ? 1 : 0);

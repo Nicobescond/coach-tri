@@ -186,12 +186,18 @@ Fais le bilan de la semaine et propose, seulement si c'est utile, des ajustement
   return reviews[today()];
 }
 
-/** Applique un ajustement proposé par le coach au plan (remplace les séances de la date). */
+/** Applique un ajustement du bilan hebdo au plan. */
 export async function applyAdjustment(state, reviewDate, idx) {
   const reviews = await kv.get('reviews', {});
   const rev = reviews[reviewDate];
-  const adj = rev.ajustements[idx];
-  const day = weekPlan(mondayOf(adj.date), state.planCtx).days.find((d) => d.date === adj.date);
+  await applySessionChange(state, rev.ajustements[idx]);
+  rev.applied = [...new Set([...(rev.applied || []), idx])];
+  await kv.set('reviews', reviews);
+}
+
+/** Remplace les séances d'une date : adj = { date, action: repos | alleger | remplacer, seance, raison }. */
+export async function applySessionChange(state, adj) {
+  const day =weekPlan(mondayOf(adj.date), state.planCtx).days.find((d) => d.date === adj.date);
   const total = day.sessions.reduce((t, s) => t + s.minutes, 0);
   let sessions;
   if (adj.action === 'repos') sessions = [];
@@ -207,6 +213,145 @@ export async function applyAdjustment(state, reviewDate, idx) {
   const overrides = await kv.get('overrides', {});
   overrides[adj.date] = sessions;
   await kv.set('overrides', overrides);
-  rev.applied = [...new Set([...(rev.applied || []), idx])];
-  await kv.set('reviews', reviews);
 }
+
+// ---------- Discussion avec le coach ----------
+
+/** Volume choisi pour une semaine (via le coach) : +20 % au plus, −50 % au moins. */
+export function weekChangeFactor(pct) {
+  const p = Math.max(-50, Math.min(20, Math.round(Number(pct) || 0)));
+  return { pct: p, factor: Math.round((1 + p / 100) * 100) / 100 };
+}
+
+export async function applyWeekChange(monday, pct, reason) {
+  const m = mondayOf(monday);
+  const plans = await kv.get('weekPlans', {});
+  plans[m] = { ...weekChangeFactor(pct), reason: String(reason || '').slice(0, 200), at: new Date().toISOString() };
+  await kv.set('weekPlans', plans);
+}
+
+export async function cancelWeekChange(monday) {
+  const plans = await kv.get('weekPlans', {});
+  delete plans[monday];
+  await kv.set('weekPlans', plans);
+}
+
+const CHAT_SYSTEM = `${SYSTEM}
+Tu discutes avec l'athlète dans l'application. Réponds en 2 à 6 phrases, sauf si on te demande plus de détail.
+Pour expliquer le plan, appuie-toi sur les données : phase, semaine allégée (une semaine sur quatre),
+charge réduite selon le réalisé et la récupération Garmin, séances adaptées.
+Quand l'athlète annonce une contrainte (déplacement, hôtel, fatigue, envie de charger), propose des changements concrets :
+- « semaine » : volume d'une semaine en pourcentage (jamais plus de +20 %, et seulement si la fatigue et la récupération le permettent) ;
+- « seance » : une date précise à mettre au repos, alléger ou remplacer (avec la séance et sa durée, adaptée au contexte : hôtel, salle, tapis…).
+Les changements ne s'appliquent que si l'athlète appuie sur « Appliquer » : présente-les comme des propositions.
+Ne propose rien si la question ne s'y prête pas.`;
+
+const CHAT_SCHEMA = {
+  type: 'object',
+  properties: {
+    reponse: { type: 'string', description: 'Réponse à l’athlète.' },
+    propositions: {
+      type: 'array',
+      description: 'Changements de plan proposés (0 à 5).',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['semaine', 'seance'] },
+          lundi: { type: 'string', description: 'Pour « semaine » : lundi de la semaine (AAAA-MM-JJ). Sinon chaîne vide.' },
+          pourcentage: { type: 'integer', description: 'Pour « semaine » : variation du volume, de -50 à 20. Sinon 0.' },
+          date: { type: 'string', description: 'Pour « seance » : date AAAA-MM-JJ. Sinon chaîne vide.' },
+          action: { type: 'string', enum: ['repos', 'alleger', 'remplacer', 'aucune'], description: 'Pour « seance ». « aucune » pour « semaine ».' },
+          seance: { type: 'string', description: 'Pour « remplacer » : la séance avec sa durée. Sinon chaîne vide.' },
+          raison: { type: 'string' },
+        },
+        required: ['type', 'lundi', 'pourcentage', 'date', 'action', 'seance', 'raison'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['reponse', 'propositions'],
+  additionalProperties: false,
+};
+
+/** Messages de la conversation, du plus ancien au plus récent. */
+export function chatMessages(chat) {
+  return Object.entries(chat || {}).map(([id, m]) => ({ id, ...m })).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Historique au format de l'API : commence par l'athlète, rôles alternés. */
+export function chatHistory(messages, n = 12) {
+  const out = [];
+  for (const m of messages.slice(-n)) {
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    if (!out.length && role === 'assistant') continue;
+    if (out.length && out.at(-1).role === role) out.at(-1).content += `\n\n${m.text}`;
+    else out.push({ role, content: m.text });
+  }
+  return out;
+}
+
+/** Garde une proposition utilisable (dates valides, bornes respectées), ou null. */
+export function cleanProposal(p, todayIso = today()) {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (p?.type === 'semaine' && iso.test(p.lundi)) {
+    const m = mondayOf(p.lundi);
+    if (m < mondayOf(todayIso)) return null;
+    const { pct } = weekChangeFactor(p.pourcentage);
+    return pct ? { type: 'semaine', lundi: m, pourcentage: pct, raison: p.raison || '' } : null;
+  }
+  if (p?.type === 'seance' && iso.test(p.date) && p.date >= todayIso && ['repos', 'alleger', 'remplacer'].includes(p.action)) {
+    if (p.action === 'remplacer' && !p.seance) return null;
+    return { type: 'seance', date: p.date, action: p.action, seance: p.seance || '', raison: p.raison || '' };
+  }
+  return null;
+}
+
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+async function saveChat(mutate) {
+  const chat = await kv.get('chat', {});
+  mutate(chat);
+  const ids = chatMessages(chat).map((m) => m.id);
+  for (const id of ids.slice(0, Math.max(0, ids.length - 60))) delete chat[id];
+  await kv.set('chat', chat);
+  return chat;
+}
+
+/** Envoie un message au coach : enregistre la question, la réponse et les propositions. */
+export async function chatWithCoach(state, text) {
+  const question = String(text || '').trim().slice(0, 2000);
+  if (!question) return null;
+  const asked = new Date().toISOString();
+  const chat = await saveChat((c) => { c[newId()] = { role: 'user', text: question, at: asked }; });
+  const history = chatHistory(chatMessages(chat));
+  const data = `${context(state)}
+
+## Plan des 14 prochains jours\n${planText(state, today(), 14)}
+
+## Plan des 7 derniers jours\n${planText(state, addDays(today(), -7), 7)}`;
+  history[history.length - 1].content = `## Données à jour (ne pas citer telles quelles)\n${data}\n\n## Message de l'athlète\n${history.at(-1).content}`;
+  const resp = await workerFetch('/coach', {
+    method: 'POST',
+    body: { system: CHAT_SYSTEM, messages: history, schema: CHAT_SCHEMA, effort: 'medium' },
+  });
+  const r = extractJson(resp);
+  const proposals = (r.propositions || []).map((p) => cleanProposal(p)).filter(Boolean).slice(0, 5);
+  await saveChat((c) => {
+    c[newId()] = { role: 'assistant', text: String(r.reponse || '').trim() || '…', at: new Date().toISOString(), proposals, applied: [] };
+  });
+  return r;
+}
+
+/** Applique la proposition n° idx d'une réponse du coach. */
+export async function applyChatProposal(state, messageId, idx) {
+  const chat = await kv.get('chat', {});
+  const m = chat[messageId];
+  const p = m?.proposals?.[idx];
+  if (!p) return;
+  if (p.type === 'semaine') await applyWeekChange(p.lundi, p.pourcentage, p.raison);
+  else await applySessionChange(state, p);
+  m.applied = [...new Set([...(m.applied || []), idx])];
+  await kv.set('chat', chat);
+}
+
+export async function clearChat() { await kv.set('chat', {}); }

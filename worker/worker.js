@@ -18,7 +18,7 @@
 
 const STRAVA = 'https://www.strava.com';
 const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
-const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics'];
+const SYNC_KEYS = ['profile', 'goals', 'comments', 'reviews', 'overrides', 'wellness', 'garminMetrics', 'chat', 'weekPlans'];
 const DICT_KEYS = new Set(['comments', 'reviews', 'wellness']); // fusion entrée par entrée
 
 function cors(env, req) {
@@ -104,7 +104,11 @@ async function coach(env, body) {
     model: env.CLAUDE_MODEL || 'claude-sonnet-5-5',
     max_tokens: 4000,
     system: String(body.system || '').slice(0, 8000),
-    messages: (body.messages || []).slice(-4),
+    // Conversation avec le coach : jusqu'à 24 messages, chacun limité en taille.
+    messages: (body.messages || []).slice(-24).map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: typeof m.content === 'string' ? m.content.slice(0, 30000) : m.content,
+    })),
     output_config: { effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium' },
   };
   if (body.schema) payload.output_config.format = { type: 'json_schema', schema: body.schema };

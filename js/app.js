@@ -12,16 +12,17 @@ import * as weekView from './views/week.js';
 import * as goalsView from './views/goals.js';
 import * as analyseView from './views/analyse.js';
 import * as settingsView from './views/settings.js';
+import * as coachView from './views/coach.js';
 
-const VIEWS = { aujourdhui: todayView, semaine: weekView, objectifs: goalsView, analyse: analyseView, reglages: settingsView };
+const VIEWS = { aujourdhui: todayView, semaine: weekView, coach: coachView, objectifs: goalsView, analyse: analyseView, reglages: settingsView };
 const el = document.getElementById('view');
 let state, lastTodayRender;
 
 export async function loadState() {
-  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync, wellness, garminMetrics] = await Promise.all([
+  const [settings, profile, goals, comments, reviews, overrides, lastSync, acts, connected, stravaInfo, dataSync, wellness, garminMetrics, chat, weekPlans] = await Promise.all([
     kv.get('settings', {}), kv.get('profile', { hoursPerWeek: 8 }), kv.get('goals', []), kv.get('comments', {}),
     kv.get('reviews', {}), kv.get('overrides', {}), kv.get('lastSync'), activities.all(), demoMode ? false : strava.isConnected(), kv.get('strava'),
-    kv.get('dataSync', {}), kv.get('wellness', {}), kv.get('garminMetrics'),
+    kv.get('dataSync', {}), kv.get('wellness', {}), kv.get('garminMetrics'), kv.get('chat', {}), kv.get('weekPlans', {}),
   ]);
   const fitness = currentFitness(acts, profile);
   const actsByDate = new Map();
@@ -42,8 +43,16 @@ export async function loadState() {
     caps[m1] = capFromCtl(fitness.ctl + 3);
     adjust[m1] = loadAdjust[m1].factor;
   }
+  // Volume choisi avec le coach (onglet Coach) : s'ajoute au coefficient automatique, borné à 50–120 %.
+  for (const [m, wp] of Object.entries(weekPlans)) {
+    const auto = loadAdjust[m] || { factor: 1, reasons: [] };
+    const factor = Math.max(0.5, Math.min(1.2, Math.round(auto.factor * (wp.factor || 1) * 100) / 100));
+    const wanted = `${wp.pct > 0 ? '+' : ''}${wp.pct} % demandé${wp.reason ? ` (${wp.reason})` : ''}`;
+    loadAdjust[m] = { ...auto, factor, reasons: [...auto.reasons, wanted], user: wp };
+    adjust[m] = factor;
+  }
   state = {
-    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics, demo: demoMode, loadAdjust,
+    settings, profile, goals, comments, reviews, overrides, lastSync, acts, actsByDate, fitness, connected, dataSync, wellness, garminMetrics, demo: demoMode, loadAdjust, chat, weekPlans,
     athlete: stravaInfo?.athlete, sharedStrava: !!stravaInfo?.shared, planCtx: { profile, goals, caps, adjust, overrides },
   };
   return state;

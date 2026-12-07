@@ -127,5 +127,18 @@ ok(!(await (await worker.fetch(req('/strava/status'), kvEnv)).json()).connected,
   globalThis.fetch = prevFetch;
 }
 
+// --- Coach : historique long transmis, conversation et volumes synchronisés
+{
+  calls.length = 0;
+  const messages = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `m${i}` }));
+  await worker.fetch(req('/coach', { method: 'POST', body: { system: 'x', messages } }), env);
+  const sent = JSON.parse(calls.at(-1).init.body).messages;
+  ok(sent.length === 24 && sent.at(-1).content === 'm29', `24 derniers messages transmis (${sent.length})`);
+  const a = await (await worker.fetch(req('/sync', { method: 'POST', body: { items: { chat: { value: { x: { role: 'user', text: 'salut', at: '1' } }, at: 10 }, weekPlans: { value: { '2026-12-14': { pct: 15, factor: 1.15 } }, at: 10 } } } }), kvEnv)).json();
+  ok(a.items.chat?.value?.x && a.items.weekPlans?.value?.['2026-12-14'], 'conversation et volumes synchronisés');
+  const b = await (await worker.fetch(req('/sync', { method: 'POST', body: { items: { chat: { value: {}, at: 20 } } } }), kvEnv)).json();
+  ok(!Object.keys(b.items.chat.value).length, 'nouvelle conversation effacée partout');
+}
+
 console.log(fails ? `${fails} échec(s)` : 'Worker : tous les tests réussis');
 process.exit(fails ? 1 : 0);

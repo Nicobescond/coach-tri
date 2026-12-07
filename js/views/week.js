@@ -1,5 +1,5 @@
 import { weekPlan, matchDay } from '../plan.js';
-import { weeklyReview, applyAdjustment, commentActivity } from '../coach.js';
+import { weeklyReview, applyAdjustment, commentActivity, cancelWeekChange } from '../coach.js';
 import { kv } from '../db.js';
 import { addDays, mondayOf, today, fmtDate, fmtDuration, esc, DAY_NAMES, SPORTS, fmtHours } from '../util.js';
 import { sportClass, activityLine, coachHTML, busy, loadHTML } from './common.js';
@@ -65,6 +65,7 @@ export async function render(el, s, app) {
       <a class="btn small" href="#/semaine/${addDays(monday, 7)}" aria-label="Semaine suivante">→</a>
     </div>
     ${loadHTML(s.loadAdjust?.[monday], monday > mondayOf(t) ? 'Charge prévue' : 'Charge de la semaine')}
+    ${s.weekPlans?.[monday] ? `<p class="small" style="margin-top:-6px"><button class="linkbtn small" id="cancelWeek">Annuler le volume demandé au coach</button></p>` : ''}
     ${totals ? `<section class="card"><div class="totals">${totals}</div></section>` : ''}
     <section class="card">${daysHTML}</section>
     ${isCurrent ? `<section class="card">
@@ -83,6 +84,10 @@ export async function render(el, s, app) {
       catch (err) { app.toast(err.message, true); }
     };
   }
+  el.querySelector('#cancelWeek')?.addEventListener('click', async () => {
+    await cancelWeekChange(monday);
+    await app.refresh();
+  });
   for (const b of el.querySelectorAll('[data-reset]')) {
     b.onclick = async () => {
       const o = await kv.get('overrides', {});
